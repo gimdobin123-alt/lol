@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>내 첫 Phaser 게임</title>
+  <!-- 1. 인터넷에서 Phaser 엔진을 자동으로 불러옵니다 (설치 불필요) -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
+  <style>
+    body { margin: 0; display: flex; justify-content: center; align-items: center; height: 100vh; background: #1e1e2e; }
+  </style>
+</head>
+<body>
+
+<script>
+  // 게임 화면 기본 설정
+  const config = {
+    type: Phaser.AUTO,
+    width: 800,           // 가로 크기
+    height: 600,          // 세로 크기
+    backgroundColor: '#2d2d44',
+    physics: {
+      default: 'arcade',  // 2D 충돌·중력 물리엔진 켜기
+      arcade: { gravity: { y: 0 } } // 탑다운 게임이라 중력은 0 (오비/점프맵은 800 정도)
+    },
+    scene: { preload, create, update }
+  };
+
+  let player;
+  let cursors;
+
+  // 게임 시작!
+  const game = new Phaser.Game(config);
+
+  function preload() {
+    // 지금은 이미지 파일이 없으므로 비워둡니다.
+  }
+
+  function create() {
+    // 안내 문구 출력
+    this.add.text(20, 20, '방향키(↑↓←→)로 네모를 움직여 보세요!', { fontSize: '20px', fill: '#ffffff' });
+
+    // 초록색 네모 캐릭터 생성 (x: 400, y: 300, 크기: 40x40)
+    const rect = this.add.rectangle(400, 300, 40, 40, 0x00ff88);
+    
+    // 네모에 물리 엔진(움직임, 벽 막힘) 적용
+    this.physics.add.existing(rect);
+    rect.body.setCollideWorldBounds(true); // 화면 밖으로 못 나가게 막기
+    player = rect;
+
+    // 키보드 방향키 입력 받기 준비
+    cursors = this.input.keyboard.createCursorKeys();
+  }
+
+  function update() {
+    const speed = 300;
+    player.body.setVelocity(0); // 키를 안 누르면 멈춤
+
+    if (cursors.left.isDown) player.body.setVelocityX(-speed);
+    else if (cursors.right.isDown) player.body.setVelocityX(speed);
+
+    if (cursors.up.isDown) player.body.setVelocityY(-speed);
+    else if (cursors.down.isDown) player.body.setVelocityY(speed);
+  }
+</script>
+
+</body>
+</html>
