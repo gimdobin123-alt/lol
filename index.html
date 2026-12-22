@@ -2,7 +2,7 @@
 <html lang="ko" data-theme="light">
 <head>
   <meta charset="UTF-8">
-  <title>2D 에픽 미니게임즈 - R6 4방향 애니메이션</title>
+  <title>2D 에픽 미니게임즈 - 게임 룰렛</title>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
@@ -22,14 +22,24 @@
       --status-ok: #059669;
       --status-err: #dc2626;
       --phase-bar-bg: #ffffff;
-      --overlay-bg: rgba(241, 245, 249, 0.8);
+      --overlay-bg: rgba(241, 245, 249, 0.82);
+      --overlay-bg-intro: rgba(241, 245, 249, 0.92);
       --overlay-title: #0f172a;
       --overlay-sub: #334155;
       --overlay-timer: #d97706;
+      --timer-pill-bg: #fef3c7;
+      --timer-pill-text: #92400e;
       --lobby-bar-bg: rgba(255, 255, 255, 0.92);
       --lobby-hint: #475569;
       --switch-track: #cbd5e1;
       --switch-knob: #ffffff;
+      --roulette-card-bg: #ffffff;
+      --roulette-card-border: #cbd5e1;
+      --roulette-passing-border: #6366f1;
+      --roulette-winner-border: #059669;
+      --roulette-winner-glow: rgba(5, 150, 105, 0.34);
+      --roulette-pointer: #e11d48;
+      --desc-box-bg: #ffffff;
     }
 
     [data-theme="dark"] {
@@ -48,14 +58,24 @@
       --status-ok: #00ff88;
       --status-err: #ff6b6b;
       --phase-bar-bg: #1f1f30;
-      --overlay-bg: rgba(15, 15, 25, 0.58);
+      --overlay-bg: rgba(15, 15, 25, 0.62);
+      --overlay-bg-intro: rgba(18, 18, 30, 0.86);
       --overlay-title: #ffffff;
       --overlay-sub: #d7e3fc;
       --overlay-timer: #ffd166;
+      --timer-pill-bg: #3b3054;
+      --timer-pill-text: #ffd166;
       --lobby-bar-bg: rgba(20, 20, 35, 0.85);
       --lobby-hint: #cbd5e1;
       --switch-track: #5865f2;
       --switch-knob: #ffffff;
+      --roulette-card-bg: #252538;
+      --roulette-card-border: #434366;
+      --roulette-passing-border: #ffd166;
+      --roulette-winner-border: #00ff88;
+      --roulette-winner-glow: rgba(0, 255, 136, 0.32);
+      --roulette-pointer: #ffd166;
+      --desc-box-bg: #1f1f30;
     }
 
     * {
@@ -253,24 +273,207 @@
       align-items: center;
       background: var(--overlay-bg);
       pointer-events: none;
+      padding: 16px;
+    }
+    #center-overlay.intro-mode {
+      background: var(--overlay-bg-intro);
     }
     #overlay-title {
-      font-size: 28px;
+      font-size: 26px;
       font-weight: bold;
       color: var(--overlay-title);
-      margin-bottom: 8px;
+      margin-bottom: 6px;
+    }
+    #center-overlay.intro-mode #overlay-title {
+      font-size: 22px;
     }
     #overlay-sub {
-      font-size: 18px;
+      font-size: 17px;
       color: var(--overlay-sub);
       margin-bottom: 12px;
     }
     #overlay-timer {
-      font-size: 56px;
+      font-size: 48px;
       font-weight: bold;
       color: var(--overlay-timer);
-      line-height: 1;
+      line-height: 1.1;
     }
+    #center-overlay.intro-mode #overlay-timer {
+      font-size: 14px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--timer-pill-bg);
+      color: var(--timer-pill-text);
+      margin-bottom: 10px;
+    }
+
+    /* ===== 게임 룰렛 ===== */
+    #roulette-wrap {
+      display: none;
+      position: relative;
+      width: 660px;
+      height: 196px;
+      margin-bottom: 10px;
+      flex-shrink: 0;
+    }
+    .roulette-pointer {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 0;
+      height: 0;
+      z-index: 10;
+      transition: opacity 0.25s ease;
+    }
+    .roulette-pointer.top {
+      top: 4px;
+      border-left: 9px solid transparent;
+      border-right: 9px solid transparent;
+      border-top: 12px solid var(--roulette-pointer);
+    }
+    .roulette-pointer.bottom {
+      bottom: 4px;
+      border-left: 9px solid transparent;
+      border-right: 9px solid transparent;
+      border-bottom: 12px solid var(--roulette-pointer);
+    }
+    #roulette-wrap.is-revealed .roulette-pointer {
+      opacity: 0.35;
+    }
+    #roulette-viewport {
+      position: relative;
+      width: 660px;
+      height: 196px;
+      overflow: hidden;
+      -webkit-mask-image: linear-gradient(to right, transparent 0%, black 13%, black 87%, transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0%, black 13%, black 87%, transparent 100%);
+    }
+    #roulette-track {
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      will-change: transform;
+    }
+    .roulette-card {
+      flex: 0 0 124px;
+      width: 124px;
+      height: 124px;
+      padding: 8px;
+      border-radius: 12px;
+      background: var(--roulette-card-bg);
+      border: 2px solid var(--roulette-card-border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+      transform-origin: center center;
+      transition: transform 0.38s cubic-bezier(0.22, 1.35, 0.36, 1),
+                  opacity 0.3s ease,
+                  border-color 0.15s ease,
+                  box-shadow 0.3s ease;
+    }
+    .roulette-card.is-passing {
+      border-color: var(--roulette-passing-border);
+    }
+    .roulette-card.is-winner {
+      transform: scale(1.22);
+      z-index: 5;
+      border-width: 3px;
+      border-color: var(--roulette-winner-border);
+      box-shadow: 0 10px 26px var(--roulette-winner-glow);
+    }
+    .roulette-card.is-dimmed {
+      opacity: 0.32;
+      transform: scale(0.91);
+    }
+    .roulette-thumb {
+      position: relative;
+      width: 104px;
+      height: 78px;
+      border-radius: 8px;
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+    }
+    .roulette-thumb-fallback {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1.1;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+    }
+    .roulette-thumb-num {
+      font-size: 28px;
+      font-weight: bold;
+    }
+    .roulette-thumb-file {
+      font-size: 10px;
+      opacity: 0.9;
+      margin-top: 2px;
+    }
+    .roulette-img {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+    .roulette-name {
+      font-size: 14px;
+      font-weight: bold;
+      color: var(--text-main);
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 108px;
+    }
+
+    /* 확정 후 나타나는 미니게임 설명 박스 */
+    #roulette-desc-box {
+      display: none;
+      width: 560px;
+      min-height: 78px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      background: var(--desc-box-bg);
+      border: 2px solid var(--roulette-winner-border);
+      box-shadow: var(--card-shadow);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.32s ease, transform 0.32s ease;
+    }
+    #roulette-desc-box.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    #roulette-desc-name {
+      font-size: 17px;
+      font-weight: bold;
+      color: var(--code-color);
+      margin-bottom: 4px;
+    }
+    #roulette-desc-text {
+      font-size: 14px;
+      color: var(--text-main);
+      line-height: 1.45;
+      word-break: keep-all;
+    }
+
     #lobby-bar {
       position: absolute;
       bottom: 18px;
@@ -336,11 +539,26 @@
     <div id="stage">
       <div id="phaser-canvas"></div>
 
-      <!-- 예고(3초) / 결과(4초) 중앙 안내판 -->
+      <!-- 예고(룰렛) / 결과 중앙 안내판 -->
       <div id="center-overlay">
         <div id="overlay-title"></div>
         <div id="overlay-sub"></div>
         <div id="overlay-timer"></div>
+
+        <!-- 가로형 게임 룰렛 -->
+        <div id="roulette-wrap">
+          <div class="roulette-pointer top"></div>
+          <div id="roulette-viewport">
+            <div id="roulette-track"></div>
+          </div>
+          <div class="roulette-pointer bottom"></div>
+        </div>
+
+        <!-- 당첨 후 표시되는 미니게임 설명 -->
+        <div id="roulette-desc-box">
+          <div id="roulette-desc-name"></div>
+          <div id="roulette-desc-text"></div>
+        </div>
       </div>
 
       <!-- 로비 하단 시작 바 -->
@@ -358,25 +576,63 @@
 <script>
   const ROOM_PREFIX = 'lol-game-room-';
 
-  // R6 아바타 기본 색상 설정
-  const SKIN_COLOR = 0xffcca0;    // 살구색 피부
-  const PANTS_COLOR = 0x3e6fa8;   // 미디엄 데님 블루 (청바지)
-  const OUTLINE_COLOR = 0x151520; // 외곽선
+  // ===== 미니게임 목록 (이름 · 이미지 파일명 · 설명만 수정하면 자동 반영) =====
+  const MINIGAMES = [
+    {
+      id: 'item1',
+      name: '항목 1',
+      badge: '1',
+      image: 'game1.png',
+      fallbackBg: 'linear-gradient(135deg, #38bdf8, #2563eb)',
+      description: '여기에 항목 1의 게임 설명을 입력하세요. (예: 제한 시간 안에 정답 색 발판 위로 이동하세요!)'
+    },
+    {
+      id: 'item2',
+      name: '항목 2',
+      badge: '2',
+      image: 'game2.png',
+      fallbackBg: 'linear-gradient(135deg, #fb923c, #e11d48)',
+      description: '여기에 항목 2의 게임 설명을 입력하세요. (예: 바닥 예고를 보고 떨어지는 운석과 탄막을 피하세요!)'
+    },
+    {
+      id: 'item3',
+      name: '항목 3',
+      badge: '3',
+      image: 'game3.png',
+      fallbackBg: 'linear-gradient(135deg, #a78bfa, #7c3aed)',
+      description: '여기에 항목 3의 게임 설명을 입력하세요. (예: 제한 시간이 끝나기 전에 폭탄을 상대에게 넘기세요!)'
+    }
+  ];
+
+  // 룰렛 규격 및 속도 설정
+  const ROULETTE_VIEWPORT_WIDTH = 660;
+  const ROULETTE_CARD_WIDTH = 124;
+  const ROULETTE_CARD_GAP = 14;
+  const ROULETTE_STEP = ROULETTE_CARD_WIDTH + ROULETTE_CARD_GAP; // 138px
+  const ROULETTE_START_INDEX = 4;   // 시작 시 왼쪽에 4장 여유 확보
+  const ROULETTE_SPIN_MS = 4200;    // 회전 시간 4.2초 (가속 + 감속)
+  const ROULETTE_ACCEL_RATIO = 0.40; // 전체의 40%(1.68초)까지 가속, 나머지 60%(2.52초) 감속
+  const ROULETTE_CURVE_POWER = 1.8;  // 가속/감속 곡선 강도
 
   // 단계별 지속 시간 (밀리초)
   const PHASE_DURATIONS = {
-    INTRO: 3000,
-    PLAYING: 20000,
-    RESULT: 4000
+    INTRO: 7000,    // 룰렛 회전(4.2초) + 확대·설명 확인(2.8초)
+    PLAYING: 20000, // 미니게임 20초
+    RESULT: 4000    // 결과 4초
   };
 
   // 단계별 화면 설정 (라이트 / 다크 배경색)
   const PHASE_META = {
     LOBBY:   { label: '로비 (대기)',   bgLight: '#e2e8f0', bgDark: '#2d2d44' },
-    INTRO:   { label: '예고',          bgLight: '#ede9fe', bgDark: '#3b3054' },
+    INTRO:   { label: '게임 추첨',     bgLight: '#ede9fe', bgDark: '#3b3054' },
     PLAYING: { label: '미니게임 진행', bgLight: '#ccfbf1', bgDark: '#20383a' },
     RESULT:  { label: '결과',          bgLight: '#ffe4e6', bgDark: '#402c32' }
   };
+
+  // R6 아바타 기본 색상 설정
+  const SKIN_COLOR = 0xffcca0;    // 살구색 피부
+  const PANTS_COLOR = 0x3e6fa8;   // 미디엄 데님 블루 (청바지)
+  const OUTLINE_COLOR = 0x151520; // 외곽선
 
   // 테마 상태 (기본값: 라이트 모드)
   let currentTheme = 'light';
@@ -434,6 +690,194 @@
     el.className = 'state-' + kind;
   }
 
+  // ===== 룰렛 이미지 사전 확인 (1회만 확인해 불필요한 중복 요청 방지) =====
+  const rouletteLoadedImages = {};
+
+  function preloadRouletteImages() {
+    MINIGAMES.forEach((mg) => {
+      rouletteLoadedImages[mg.id] = false;
+      const img = new Image();
+      img.onload = () => {
+        rouletteLoadedImages[mg.id] = true;
+        document.querySelectorAll(`.roulette-card[data-game-id="${mg.id}"] .roulette-img`).forEach((el) => {
+          el.src = mg.image;
+          el.style.display = 'block';
+        });
+      };
+      img.onerror = () => {
+        rouletteLoadedImages[mg.id] = false;
+      };
+      img.src = mg.image;
+    });
+  }
+
+  // ===== 룰렛 상태 및 애니메이션 =====
+  let rouletteSpinId = 0;        // 방장 전용 증가 번호
+  let activeRouletteSpinId = -1; // 현재 화면에서 재생한 spinId
+  let rouletteRafId = null;
+  let rouletteCards = [];
+  let rouletteLastPassIdx = -1;
+  let rouletteRevealed = false;
+
+  // 가속 -> 감속 진행도 함수 (0..1 -> 0..1, 속도 연속)
+  function rouletteEase(u) {
+    const t = Math.min(1, Math.max(0, u));
+    const a = ROULETTE_ACCEL_RATIO;
+    const exp = ROULETTE_CURVE_POWER + 1;
+    if (t <= a) {
+      return a * Math.pow(t / a, exp);
+    }
+    const b = 1 - a;
+    return 1 - b * Math.pow((1 - t) / b, exp);
+  }
+
+  function getTrackX(cardPos) {
+    return (ROULETTE_VIEWPORT_WIDTH / 2) - (cardPos * ROULETTE_STEP + ROULETTE_CARD_WIDTH / 2);
+  }
+
+  function buildRouletteTrack(targetCardIndex) {
+    const track = document.getElementById('roulette-track');
+    track.innerHTML = '';
+    rouletteCards = [];
+    rouletteLastPassIdx = -1;
+    rouletteRevealed = false;
+
+    const totalCards = targetCardIndex + 6;
+    for (let i = 0; i < totalCards; i++) {
+      const mg = MINIGAMES[i % MINIGAMES.length];
+      const card = document.createElement('div');
+      card.className = 'roulette-card';
+      card.dataset.gameId = mg.id;
+
+      const thumb = document.createElement('div');
+      thumb.className = 'roulette-thumb';
+      thumb.style.background = mg.fallbackBg;
+
+      const fallback = document.createElement('div');
+      fallback.className = 'roulette-thumb-fallback';
+      fallback.innerHTML =
+        `<div class="roulette-thumb-num">${mg.badge}</div>` +
+        `<div class="roulette-thumb-file">${mg.image}</div>`;
+      thumb.appendChild(fallback);
+
+      const img = document.createElement('img');
+      img.className = 'roulette-img';
+      img.alt = mg.name;
+      if (rouletteLoadedImages[mg.id]) {
+        img.src = mg.image;
+        img.style.display = 'block';
+      }
+      thumb.appendChild(img);
+
+      const name = document.createElement('div');
+      name.className = 'roulette-name';
+      name.innerText = mg.name;
+
+      card.appendChild(thumb);
+      card.appendChild(name);
+      track.appendChild(card);
+      rouletteCards.push(card);
+    }
+
+    document.getElementById('roulette-wrap').classList.remove('is-revealed');
+    const descBox = document.getElementById('roulette-desc-box');
+    descBox.classList.remove('show');
+    descBox.style.display = 'block';
+
+    track.style.transform = `translate3d(${getTrackX(ROULETTE_START_INDEX)}px, 0, 0)`;
+  }
+
+  function revealRouletteWinner(targetCardIndex, pickedGame) {
+    if (rouletteRevealed) return;
+    rouletteRevealed = true;
+
+    rouletteCards.forEach((card, idx) => {
+      card.classList.remove('is-passing');
+      if (idx === targetCardIndex) {
+        card.classList.add('is-winner');
+      } else {
+        card.classList.add('is-dimmed');
+      }
+    });
+
+    document.getElementById('roulette-wrap').classList.add('is-revealed');
+    document.getElementById('roulette-desc-name').innerText = `🎯 ${pickedGame.name}`;
+    document.getElementById('roulette-desc-text').innerText = pickedGame.description;
+
+    const descBox = document.getElementById('roulette-desc-box');
+    descBox.style.display = 'block';
+    requestAnimationFrame(() => {
+      descBox.classList.add('show');
+    });
+  }
+
+  function stopRoulette() {
+    if (rouletteRafId !== null) {
+      cancelAnimationFrame(rouletteRafId);
+      rouletteRafId = null;
+    }
+    rouletteRevealed = false;
+    activeRouletteSpinId = -1;
+    const descBox = document.getElementById('roulette-desc-box');
+    if (descBox) {
+      descBox.classList.remove('show');
+      descBox.style.display = 'none';
+    }
+    const wrap = document.getElementById('roulette-wrap');
+    if (wrap) {
+      wrap.classList.remove('is-revealed');
+    }
+  }
+
+  function startRoulette(spinId, minigameIndex, targetCardIndex, elapsedMs = 0) {
+    if (spinId === activeRouletteSpinId) return;
+    if (rouletteRafId !== null) {
+      cancelAnimationFrame(rouletteRafId);
+      rouletteRafId = null;
+    }
+
+    activeRouletteSpinId = spinId;
+    const pickedGame = MINIGAMES[minigameIndex] || MINIGAMES[0];
+    buildRouletteTrack(targetCardIndex);
+
+    const track = document.getElementById('roulette-track');
+    const localStart = performance.now() - Math.max(0, elapsedMs);
+
+    const step = (now) => {
+      if (gameState.phase !== 'INTRO' || activeRouletteSpinId !== spinId) {
+        rouletteRafId = null;
+        return;
+      }
+
+      const elapsed = now - localStart;
+      const u = Math.min(1, Math.max(0, elapsed / ROULETTE_SPIN_MS));
+      const eased = rouletteEase(u);
+      const currentPos = ROULETTE_START_INDEX + (targetCardIndex - ROULETTE_START_INDEX) * eased;
+
+      track.style.transform = `translate3d(${getTrackX(currentPos)}px, 0, 0)`;
+
+      if (u < 1) {
+        const nearestIdx = Math.round(currentPos);
+        if (nearestIdx !== rouletteLastPassIdx) {
+          if (rouletteCards[rouletteLastPassIdx]) {
+            rouletteCards[rouletteLastPassIdx].classList.remove('is-passing');
+          }
+          if (rouletteCards[nearestIdx]) {
+            rouletteCards[nearestIdx].classList.add('is-passing');
+          }
+          rouletteLastPassIdx = nearestIdx;
+        }
+        rouletteRafId = requestAnimationFrame(step);
+      } else {
+        track.style.transform = `translate3d(${getTrackX(targetCardIndex)}px, 0, 0)`;
+        revealRouletteWinner(targetCardIndex, pickedGame);
+        rouletteRafId = null;
+      }
+    };
+
+    rouletteRafId = requestAnimationFrame(step);
+  }
+
   // 색상 밝기 조절 (앞뒤 원근감·측면 안쪽 팔다리 음영용)
   function shadeColor(hex, factor) {
     const r = Math.min(255, Math.max(0, Math.round(((hex >> 16) & 255) * factor)));
@@ -449,7 +893,6 @@
     }
   }
 
-  // HSL -> 16진수 정수 변환 (밝고 선명한 랜덤 옷 색 생성용)
   function hslToHexInt(h, s, l) {
     const c = (1 - Math.abs(2 * l - 1)) * s;
     const x = c * (1 - Math.abs((h / 60) % 2 - 1));
@@ -468,7 +911,6 @@
 
   function randomShirtColor() {
     let h = Math.floor(Math.random() * 360);
-    // 청바지 색(파랑 계열)과 겹치지 않게 비켜가기
     if (h >= 195 && h <= 230) {
       h = (h + 55) % 360;
     }
@@ -501,8 +943,12 @@
     phase: 'LOBBY',
     remaining: 0,
     round: 0,
-    minigameName: '테스트 미니게임 (빈 껍데기)'
+    minigameIndex: 0,
+    minigameName: MINIGAMES[0].name,
+    spinId: 0,
+    targetCardIndex: ROULETTE_START_INDEX + 24
   };
+  let phaseStartTime = 0;
   let phaseEndTime = 0;
   let hostLoopTimer = null;
 
@@ -553,6 +999,8 @@
     }
 
     resetPeer();
+    stopRoulette();
+    rouletteSpinId = 0;
     isHost = true;
     roomCode = makeCode();
     myShirtColor = randomShirtColor();
@@ -595,6 +1043,8 @@
     }
 
     resetPeer();
+    stopRoulette();
+    rouletteSpinId = 0;
     isHost = false;
     roomCode = input;
     myShirtColor = randomShirtColor();
@@ -657,6 +1107,7 @@
       );
 
       if (!isHost) {
+        stopRoulette();
         gameState.phase = 'LOBBY';
         gameState.remaining = 0;
         renderGameState();
@@ -679,7 +1130,11 @@
       phase: gameState.phase,
       remaining: gameState.remaining,
       round: gameState.round,
-      minigameName: gameState.minigameName
+      minigameIndex: gameState.minigameIndex,
+      minigameName: gameState.minigameName,
+      spinId: gameState.spinId,
+      targetCardIndex: gameState.targetCardIndex,
+      elapsedMs: gameState.phase === 'INTRO' ? Math.max(0, Date.now() - phaseStartTime) : 0
     });
   }
 
@@ -688,29 +1143,75 @@
     gameState.phase = data.phase;
     gameState.remaining = data.remaining;
     gameState.round = data.round;
-    gameState.minigameName = data.minigameName;
+    gameState.minigameIndex = typeof data.minigameIndex === 'number' ? data.minigameIndex : 0;
+    gameState.minigameName = data.minigameName || MINIGAMES[0].name;
+    gameState.spinId = data.spinId || 0;
+    gameState.targetCardIndex = data.targetCardIndex || (ROULETTE_START_INDEX + 24);
 
     if (prevPhase !== gameState.phase && (gameState.phase === 'INTRO' || gameState.phase === 'LOBBY')) {
       resetMyPosition();
     }
+
+    if (gameState.phase !== 'INTRO') {
+      stopRoulette();
+    }
+
     renderGameState();
+
+    if (gameState.phase === 'INTRO') {
+      startRoulette(
+        gameState.spinId,
+        gameState.minigameIndex,
+        gameState.targetCardIndex,
+        data.elapsedMs || 0
+      );
+    }
   }
 
   function setHostPhase(nextPhase, durationMs, roundNumber) {
     gameState.phase = nextPhase;
     gameState.round = roundNumber;
     gameState.remaining = durationMs > 0 ? Math.ceil(durationMs / 1000) : 0;
-    phaseEndTime = durationMs > 0 ? Date.now() + durationMs : 0;
+    phaseStartTime = Date.now();
+    phaseEndTime = durationMs > 0 ? phaseStartTime + durationMs : 0;
 
     if (nextPhase === 'INTRO' || nextPhase === 'LOBBY') {
       resetMyPosition();
     }
+    if (nextPhase !== 'INTRO') {
+      stopRoulette();
+    }
+
     renderGameState();
+
+    if (nextPhase === 'INTRO') {
+      startRoulette(
+        gameState.spinId,
+        gameState.minigameIndex,
+        gameState.targetCardIndex,
+        0
+      );
+    }
+
     sendState();
   }
 
   function startRound() {
     if (!isHost || gameState.phase !== 'LOBBY') return;
+
+    const pickedIdx = Math.floor(Math.random() * MINIGAMES.length);
+    const pickedGame = MINIGAMES[pickedIdx];
+    rouletteSpinId += 1;
+
+    // 24~26칸(약 8바퀴 이상) 회전 후 pickedIdx 카드에 정확히 정지
+    const baseTarget = ROULETTE_START_INDEX + 24;
+    const offset = (pickedIdx - (baseTarget % MINIGAMES.length) + MINIGAMES.length) % MINIGAMES.length;
+
+    gameState.minigameIndex = pickedIdx;
+    gameState.minigameName = pickedGame.name;
+    gameState.spinId = rouletteSpinId;
+    gameState.targetCardIndex = baseTarget + offset;
+
     setHostPhase('INTRO', PHASE_DURATIONS.INTRO, gameState.round + 1);
   }
 
@@ -753,31 +1254,45 @@
     const title = document.getElementById('overlay-title');
     const sub = document.getElementById('overlay-sub');
     const timer = document.getElementById('overlay-timer');
+    const rouletteWrap = document.getElementById('roulette-wrap');
+    const descBox = document.getElementById('roulette-desc-box');
     const lobbyBar = document.getElementById('lobby-bar');
     const startBtn = document.getElementById('start-btn');
     const lobbyHint = document.getElementById('lobby-hint');
 
     if (gameState.phase === 'LOBBY') {
+      overlay.classList.remove('intro-mode');
       overlay.style.display = 'none';
+      rouletteWrap.style.display = 'none';
+      descBox.style.display = 'none';
       lobbyBar.style.display = 'flex';
       startBtn.style.display = isHost ? 'block' : 'none';
       lobbyHint.innerText = isHost
-        ? '버튼을 누르면 [예고 3초 → 미니게임 20초 → 결과 4초 → 로비]가 실행됩니다.'
+        ? '버튼을 누르면 룰렛이 돌아가고 [항목 1 · 항목 2 · 항목 3] 중 하나가 뽑힙니다.'
         : '방장이 다음 라운드를 시작하길 기다리는 중...';
     } else if (gameState.phase === 'INTRO') {
       lobbyBar.style.display = 'none';
+      overlay.classList.add('intro-mode');
       overlay.style.display = 'flex';
-      title.innerText = `📢 라운드 ${gameState.round} 예고`;
-      sub.innerText = `다음 게임: ${gameState.minigameName}`;
-      timer.innerText = gameState.remaining;
+      title.innerText = `🎰 라운드 ${gameState.round} 미니게임 추첨`;
+      sub.style.display = 'none';
+      timer.innerText = `${gameState.remaining}초 후 시작`;
+      rouletteWrap.style.display = 'block';
     } else if (gameState.phase === 'PLAYING') {
       lobbyBar.style.display = 'none';
+      overlay.classList.remove('intro-mode');
       overlay.style.display = 'none';
+      rouletteWrap.style.display = 'none';
+      descBox.style.display = 'none';
     } else if (gameState.phase === 'RESULT') {
       lobbyBar.style.display = 'none';
+      overlay.classList.remove('intro-mode');
       overlay.style.display = 'flex';
+      rouletteWrap.style.display = 'none';
+      descBox.style.display = 'none';
+      sub.style.display = 'block';
       title.innerText = `🏁 라운드 ${gameState.round} 결과`;
-      sub.innerText = '(다음 단계에서 여기에 승자/생존자/코인을 표시합니다)';
+      sub.innerText = `진행한 게임: ${gameState.minigameName}`;
       timer.innerText = `${gameState.remaining}초 후 로비`;
     }
   }
@@ -822,7 +1337,6 @@
     sendMyPosition(false);
   }
 
-  // 옷 색상 일괄 업데이트 (앞면/측면 몸통 + 뒷모습 카라)
   function setAvatarShirtColor(avatar, color) {
     avatar.shirtColor = color;
     setRectColor(avatar.torsoFront, color);
@@ -832,39 +1346,32 @@
 
   // R6 4방향 아바타 생성 함수 (피벗 관절 구조)
   function createR6Avatar(scene, x, y, shirtColor, labelText, labelColor) {
-    // 0. 바닥 그림자
     const shadow = scene.add.ellipse(0, 33, 36, 10, 0x000000, currentTheme === 'dark' ? 0.32 : 0.22);
 
-    // 1. 다리 (엉덩이 관절 y=10 기준 회전)
     const leftLeg = scene.add.rectangle(0, 12, 13, 24, PANTS_COLOR).setStrokeStyle(1.5, OUTLINE_COLOR);
     const leftLegPivot = scene.add.container(-6.5, 10, [leftLeg]);
 
     const rightLeg = scene.add.rectangle(0, 12, 13, 24, PANTS_COLOR).setStrokeStyle(1.5, OUTLINE_COLOR);
     const rightLegPivot = scene.add.container(6.5, 10, [rightLeg]);
 
-    // 2. 팔 (어깨 관절 y=-12 기준 회전)
     const leftArm = scene.add.rectangle(0, 10, 12, 24, SKIN_COLOR).setStrokeStyle(1.5, OUTLINE_COLOR);
     const leftArmPivot = scene.add.container(-19, -12, [leftArm]);
 
     const rightArm = scene.add.rectangle(0, 10, 12, 24, SKIN_COLOR).setStrokeStyle(1.5, OUTLINE_COLOR);
     const rightArmPivot = scene.add.container(19, -12, [rightArm]);
 
-    // 3. 몸통 (앞·뒤 26x24 / 측면 14x24 분리해 테두리 굵기 일정하게 유지)
     const torsoFront = scene.add.rectangle(0, -2, 26, 24, shirtColor).setStrokeStyle(1.5, OUTLINE_COLOR);
     const torsoSide = scene.add.rectangle(0, -2, 14, 24, shirtColor).setStrokeStyle(1.5, OUTLINE_COLOR);
 
-    // 4. 뒷모습 디테일 (셔츠 뒷목 카라 + 머리 하단 은은한 음영)
     const collar = scene.add.rectangle(0, -12.5, 10, 3, shadeColor(shirtColor, 0.72));
     const headShade = scene.add.rectangle(0, -16, 17, 3, 0x000000, 0.09);
 
-    // 5. 머리 (살구색 둥근 블록)
     const head = scene.add.graphics();
     head.fillStyle(SKIN_COLOR, 1);
     head.fillRoundedRect(-10, -34, 20, 20, 4);
     head.lineStyle(1.5, OUTLINE_COLOR, 1);
     head.strokeRoundedRect(-10, -34, 20, 20, 4);
 
-    // 6. 얼굴 (smile.png가 있으면 자동 사용, 없으면 정면/측면 코드 스마일)
     let smileImg = null;
     let frontFace = null;
     let sideFace = null;
@@ -904,7 +1411,6 @@
     }
     const bodyGroup = scene.add.container(0, 0, bodyChildren);
 
-    // 7. 이름표 (bodyGroup 바깥에 두어 좌우 반전·기울기 방지)
     const tag = scene.add.text(0, -47, labelText, {
       fontSize: '12px',
       color: labelColor,
@@ -936,7 +1442,6 @@
     return avatar;
   }
 
-  // 방향(down / up / left / right) 전환 시 겹침 순서와 얼굴 표시 갱신
   function setAvatarDirection(avatar, dir, withPop = true) {
     if (avatar.dir === dir) return;
     avatar.dir = dir;
@@ -1016,7 +1521,6 @@
     }
   }
 
-  // 자연스러운 R6 걷기·숨쉬기·방향 전환 애니메이션
   function animateR6(avatar, dir, isMoving, time, dt) {
     if (!avatar) return;
     setAvatarDirection(avatar, dir, true);
@@ -1226,8 +1730,9 @@
     e.target.blur();
   });
 
-  // 저장된 테마 적용 (기록이 없으면 기본값 라이트 모드)
+  // 초기화: 저장된 테마 적용 (기본값 라이트) + 룰렛 이미지 확인
   applyTheme(currentTheme, false);
+  preloadRouletteImages();
 </script>
 </body>
 </html>
