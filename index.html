@@ -5,7 +5,7 @@
   <title>2D 에픽 미니게임즈 - Hexagon Heat</title>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="games/hexagon-heat.js?v=2"></script>
+  <script src="games/hexagon-heat.js?v=3"></script>
   <style>
     :root, [data-theme="light"] {
       --bg-page: #f1f5f9;
@@ -1000,9 +1000,9 @@
     const el = document.getElementById('control-hint');
     if (!el) return;
     if (activeGame && activeGame.id === 'hexagon-heat') {
-      el.innerHTML = isSoloHexTest
-        ? '방향키(↑↓←→) / WASD: 이동 · <b>Space</b>: 점프 · <b>R / Enter</b>: 게임 오버 시 즉시 재시작'
-        : '방향키(↑↓←→) / WASD: 이동 · <b>Space</b>: 점프 · 안전한 색 발판 위에서 끝까지 살아남으세요!';
+       el.innerHTML = isSoloHexTest
+        ? '방향키(↑↓←→) / WASD: 이동 · <b>Space</b>: 점프 · <b>공중 Space</b>: 엉덩이 찍기 · <b>R / Enter</b>: 재시작'
+        : '방향키(↑↓←→) / WASD: 이동 · <b>Space</b>: 점프 · <b>공중 Space</b>: 엉덩이 찍기(1.5초 스턴)';
     } else {
       el.innerText = '방향키(↑↓←→) / WASD: 로비에서 자유롭게 이동하세요.';
     }
