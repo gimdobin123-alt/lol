@@ -2180,35 +2180,63 @@
     }
   }
 
+  // ===== 직접 키보드 입력 감지 (Phaser/확장 프로그램/한글 모드 충돌 회피) =====
+  const keysDown = new Set();
+  let jumpQueued = false;
+
+  window.addEventListener('keydown', (e) => {
+    if (!gameStarted) {
+      keysDown.clear();
+      jumpQueued = false;
+      return;
+    }
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+
+    const code = e.code || '';
+    if (code === 'Space' || code.startsWith('Arrow')) {
+      e.preventDefault();
+    }
+    if (code) {
+      keysDown.add(code);
+    }
+    if (code === 'Space' && !e.repeat) {
+      jumpQueued = true;
+    }
+  }, { capture: true, passive: false });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code) keysDown.delete(e.code);
+  }, { capture: true });
+
+  window.addEventListener('blur', () => {
+    keysDown.clear();
+    jumpQueued = false;
+  });
+
   function update(time, delta) {
     if (!activeGame || typeof activeGame.update !== 'function') return;
 
     const dt = Math.min(Math.max(delta || 16.6, 1), 50) / 1000;
     let ix = 0;
     let iy = 0;
-    if (cursors.left.isDown || wasd.left.isDown) ix -= 1;
-    if (cursors.right.isDown || wasd.right.isDown) ix += 1;
-    if (cursors.up.isDown || wasd.up.isDown) iy -= 1;
-    if (cursors.down.isDown || wasd.down.isDown) iy += 1;
+    if (keysDown.has('ArrowLeft') || keysDown.has('KeyA')) ix -= 1;
+    if (keysDown.has('ArrowRight') || keysDown.has('KeyD')) ix += 1;
+    if (keysDown.has('ArrowUp') || keysDown.has('KeyW')) iy -= 1;
+    if (keysDown.has('ArrowDown') || keysDown.has('KeyS')) iy += 1;
+
+    const jumpPressed = jumpQueued;
+    jumpQueued = false;
 
     const input = {
       ix,
       iy,
-      jumpPressed: Phaser.Input.Keyboard.JustDown(spaceKey),
+      jumpPressed,
       canControl: gameState.phase === 'LOBBY' || gameState.phase === 'PLAYING'
     };
 
     activeGame.update(this, time, dt, input);
   }
 
-  // ===== 브라우저 기본 스크롤 방지 =====
-  window.addEventListener('keydown', (e) => {
-    if (!gameStarted) return;
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-    if (e.code === 'Space' || e.code.startsWith('Arrow')) {
-      e.preventDefault();
-    }
-  }, { passive: false });
 
 
   // ===== UI 이벤트 연결 =====
