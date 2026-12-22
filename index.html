@@ -2,10 +2,10 @@
 <html lang="ko" data-theme="light">
 <head>
   <meta charset="UTF-8">
-  <title>2D 에픽 미니게임즈 - 기본 로비 &amp; 모듈 구조</title>
+  <title>2D 에픽 미니게임즈 - Hexagon Heat</title>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="games/hexagon-heat.js"></script>
+  <script src="games/hexagon-heat.js?v=2"></script>
   <style>
     :root, [data-theme="light"] {
       --bg-page: #f1f5f9;
@@ -23,14 +23,14 @@
       --status-ok: #059669;
       --status-err: #dc2626;
       --phase-bar-bg: #ffffff;
-      --overlay-bg: rgba(241, 245, 249, 0.82);
+      --overlay-bg: rgba(241, 245, 249, 0.84);
       --overlay-bg-intro: rgba(241, 245, 249, 0.92);
       --overlay-title: #0f172a;
       --overlay-sub: #334155;
       --overlay-timer: #d97706;
       --timer-pill-bg: #fef3c7;
       --timer-pill-text: #92400e;
-      --lobby-bar-bg: rgba(255, 255, 255, 0.92);
+      --lobby-bar-bg: rgba(255, 255, 255, 0.94);
       --lobby-hint: #475569;
       --switch-track: #cbd5e1;
       --switch-knob: #ffffff;
@@ -59,14 +59,14 @@
       --status-ok: #00ff88;
       --status-err: #ff6b6b;
       --phase-bar-bg: #1f1f30;
-      --overlay-bg: rgba(15, 15, 25, 0.62);
-      --overlay-bg-intro: rgba(18, 18, 30, 0.86);
+      --overlay-bg: rgba(15, 15, 25, 0.72);
+      --overlay-bg-intro: rgba(18, 18, 30, 0.88);
       --overlay-title: #ffffff;
       --overlay-sub: #d7e3fc;
       --overlay-timer: #ffd166;
       --timer-pill-bg: #3b3054;
       --timer-pill-text: #ffd166;
-      --lobby-bar-bg: rgba(20, 20, 35, 0.86);
+      --lobby-bar-bg: rgba(20, 20, 35, 0.88);
       --lobby-hint: #cbd5e1;
       --switch-track: #5865f2;
       --switch-knob: #ffffff;
@@ -97,7 +97,6 @@
       transition: background 0.2s, color 0.2s;
     }
 
-    /* 오른쪽 상단 다크 모드 스위치 */
     .theme-toggle-wrap {
       position: fixed;
       top: 14px;
@@ -147,10 +146,6 @@
     }
     .theme-input:checked + .theme-slider::after {
       transform: translateX(18px);
-    }
-    .theme-input:focus-visible + .theme-slider {
-      outline: 2px solid #5865f2;
-      outline-offset: 2px;
     }
 
     #lobby {
@@ -218,7 +213,6 @@
       margin-top: 4px;
       text-transform: uppercase;
       letter-spacing: 3px;
-      transition: background 0.2s, color 0.2s, border-color 0.2s;
     }
     input[type="text"]::placeholder {
       color: var(--text-muted);
@@ -299,7 +293,7 @@
       top: 10px;
       left: 12px;
       z-index: 6;
-      background: rgba(15, 23, 42, 0.72);
+      background: rgba(15, 23, 42, 0.78);
       color: #f8fafc;
       font-size: 12px;
       font-weight: bold;
@@ -307,7 +301,6 @@
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.25);
       pointer-events: none;
-      backdrop-filter: blur(2px);
     }
 
     #center-overlay {
@@ -326,7 +319,7 @@
       background: var(--overlay-bg-intro);
     }
     #overlay-title {
-      font-size: 26px;
+      font-size: 28px;
       font-weight: bold;
       color: var(--overlay-title);
       margin-bottom: 6px;
@@ -335,12 +328,13 @@
       font-size: 22px;
     }
     #overlay-sub {
-      font-size: 17px;
+      font-size: 18px;
+      font-weight: bold;
       color: var(--overlay-sub);
       margin-bottom: 12px;
     }
     #overlay-timer {
-      font-size: 48px;
+      font-size: 42px;
       font-weight: bold;
       color: var(--overlay-timer);
       line-height: 1.1;
@@ -354,7 +348,6 @@
       margin-bottom: 10px;
     }
 
-    /* ===== 게임 룰렛 ===== */
     #roulette-wrap {
       display: none;
       position: relative;
@@ -466,7 +459,7 @@
       font-size: 28px;
       font-weight: bold;
     }
-    .roulette-thumb-file {
+    .roulette-thumb-sub {
       font-size: 10px;
       opacity: 0.9;
       margin-top: 2px;
@@ -480,7 +473,7 @@
       display: none;
     }
     .roulette-name {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: bold;
       color: var(--text-main);
       line-height: 1.2;
@@ -529,20 +522,27 @@
       display: none;
       flex-direction: row;
       align-items: center;
-      gap: 12px;
+      gap: 8px;
       background: var(--lobby-bar-bg);
-      padding: 6px 14px;
+      padding: 6px 12px;
       border-radius: 999px;
       border: 1px solid var(--border-color);
       white-space: nowrap;
       box-shadow: var(--card-shadow);
     }
-    #start-btn {
+    .bar-btn {
       width: auto;
       margin-top: 0;
-      padding: 7px 16px;
-      font-size: 13px;
+      padding: 7px 14px;
+      font-size: 12.5px;
       border-radius: 999px;
+    }
+    .bar-btn.quick-hex {
+      background: #f59e0b;
+      color: #111111;
+    }
+    .bar-btn.quick-hex:hover {
+      background: #d97706;
     }
     #lobby-hint {
       font-size: 12px;
@@ -558,7 +558,6 @@
 </head>
 <body>
 
-  <!-- 오른쪽 상단 UI 다크 모드 스위치 (기본값: 라이트) -->
   <label class="theme-toggle-wrap" for="theme-toggle">
     <span id="theme-icon">☀️</span>
     <span id="theme-label">라이트</span>
@@ -566,10 +565,9 @@
     <span class="theme-slider"></span>
   </label>
 
-  <!-- 1. 입장 전 로비 -->
   <div id="lobby">
     <h2>🎮 에픽 미니게임즈 실험실</h2>
-    <button id="solo-test-btn" class="solo">🌋 사선 맵 혼자 테스트</button>
+    <button id="solo-test-btn" class="solo">🌋 Hexagon Heat 혼자 플레이</button>
     <hr class="divider">
     <button id="create-room-btn">방 만들기 (방장)</button>
     <input type="text" id="codeInput" placeholder="방 코드 입력 (예: A1B2)" maxlength="6">
@@ -577,7 +575,6 @@
     <div id="status"></div>
   </div>
 
-  <!-- 2. 방 입장 후 게임 화면 -->
   <div id="game-container">
     <div id="room-banner">
       <span>방 코드: <span id="room-code-display">----</span> (<span id="role-label">-</span>)</span>
@@ -597,13 +594,11 @@
       <div id="phaser-canvas"></div>
       <div id="tile-hud"></div>
 
-      <!-- 예고(룰렛) / 결과 중앙 안내판 -->
       <div id="center-overlay">
         <div id="overlay-title"></div>
         <div id="overlay-sub"></div>
         <div id="overlay-timer"></div>
 
-        <!-- 가로형 게임 룰렛 -->
         <div id="roulette-wrap">
           <div class="roulette-pointer top"></div>
           <div id="roulette-viewport">
@@ -612,16 +607,15 @@
           <div class="roulette-pointer bottom"></div>
         </div>
 
-        <!-- 당첨 후 표시되는 미니게임 설명 -->
         <div id="roulette-desc-box">
           <div id="roulette-desc-name"></div>
           <div id="roulette-desc-text"></div>
         </div>
       </div>
 
-      <!-- 로비 하단 얇은 시작 바 -->
       <div id="lobby-bar">
-        <button id="start-btn">룰렛 돌리기</button>
+        <button id="start-btn" class="bar-btn">룰렛 돌리기</button>
+        <button id="quick-hex-btn" class="bar-btn quick-hex">🌋 Hexagon Heat 바로 시작</button>
         <div id="lobby-hint"></div>
       </div>
     </div>
@@ -632,38 +626,44 @@
 <script>
   const ROOM_PREFIX = 'lol-game-room-';
 
-  // ===== 미니게임 목록 (gameKey로 games/*.js 모듈과 자동 연결) =====
+  // ===== 미니게임 목록 (이미지가 없다면 image: '' 로 비워 404 방지) =====
   const MINIGAMES = [
     {
       id: 'item1',
       gameKey: 'hexagonHeat',
-      name: '항목 1 (Hexagon Heat)',
-      badge: '1',
-      image: 'game1.png',
-      fallbackBg: 'linear-gradient(135deg, #38bdf8, #2563eb)',
-      description: '사선 2.5D 육각 섬 위를 자유롭게 걷고 Space로 점프해 보세요! (다음 단계에서 색깔 발판 가라앉기 규칙이 추가됩니다)'
+      name: 'Hexagon Heat',
+      badge: '🌋',
+      subLabel: 'SURVIVAL',
+      image: '',
+      playDurationMs: 120000,
+      fallbackBg: 'linear-gradient(135deg, #f97316, #dc2626)',
+      description: '안내되는 안전한 색 깃발을 보고 해당 육각 발판으로 이동하세요! 나머지 발판은 흔들리다가 용암 속으로 가라앉습니다.'
     },
     {
       id: 'item2',
       gameKey: 'meteorDodge',
-      name: '항목 2',
+      name: '항목 2 (준비 중)',
       badge: '2',
-      image: 'game2.png',
+      subLabel: 'COMING SOON',
+      image: '',
+      playDurationMs: 20000,
       fallbackBg: 'linear-gradient(135deg, #fb923c, #e11d48)',
-      description: '여기에 항목 2의 게임 설명을 입력하세요. (예: 바닥 예고를 보고 떨어지는 운석과 탄막을 피하세요!)'
+      description: '아직 준비 중인 미니게임입니다. (games/meteor-dodge.js 구현 예정)'
     },
     {
       id: 'item3',
       gameKey: 'bombBall',
-      name: '항목 3',
+      name: '항목 3 (준비 중)',
       badge: '3',
-      image: 'game3.png',
+      subLabel: 'COMING SOON',
+      image: '',
+      playDurationMs: 20000,
       fallbackBg: 'linear-gradient(135deg, #a78bfa, #7c3aed)',
-      description: '여기에 항목 3의 게임 설명을 입력하세요. (예: 제한 시간이 끝나기 전에 폭탄을 상대에게 넘기세요!)'
+      description: '아직 준비 중인 미니게임입니다. (games/bomb-ball.js 구현 예정)'
     }
   ];
 
-  // ===== 룰렛 규격 및 속도 설정 =====
+  // ===== 룰렛 설정 =====
   const ROULETTE_VIEWPORT_WIDTH = 660;
   const ROULETTE_CARD_WIDTH = 124;
   const ROULETTE_CARD_GAP = 14;
@@ -673,7 +673,6 @@
   const ROULETTE_ACCEL_RATIO = 0.40;
   const ROULETTE_CURVE_POWER = 1.8;
 
-  // 단계별 지속 시간 (밀리초)
   const PHASE_DURATIONS = {
     INTRO: 7000,
     PLAYING: 20000,
@@ -687,18 +686,17 @@
     RESULT:  { label: '결과' }
   };
 
-  // R6 아바타 기본 색상 설정
   const SKIN_COLOR = 0xffcca0;
   const PANTS_COLOR = 0x3e6fa8;
   const OUTLINE_COLOR = 0x151520;
 
-  // ===== 기본 로비 모듈 (방 만들기 / 입장 시 기본으로 로드됨) =====
+  // ===== 기본 로비 모듈 =====
   const lobbyGame = (function () {
     const MOVE_SPEED = 220;
     const BOUND_LEFT = 38;
     const BOUND_RIGHT = 682;
-    const BOUND_TOP = 96;   // 머리 위 이름표 잘림 방지
-    const BOUND_BOTTOM = 420; // 하단 로비 바 위로 유지
+    const BOUND_TOP = 96;
+    const BOUND_BOTTOM = 416;
 
     let context = null;
     let currentTheme = 'light';
@@ -745,7 +743,6 @@
       const tileB = isDark ? 0x1e1e30 : 0xedf2f7;
       const tileSize = 40;
 
-      // 체크 무늬 바닥
       for (let row = 0; row < 480 / tileSize; row++) {
         for (let col = 0; col < 720 / tileSize; col++) {
           lobbyGfx.fillStyle((row + col) % 2 === 0 ? tileA : tileB, 1);
@@ -753,13 +750,11 @@
         }
       }
 
-      // 중앙 장식 원
       lobbyGfx.fillStyle(isDark ? 0x2c2c44 : 0xe2e8f0, 0.72);
       lobbyGfx.fillCircle(360, 240, 82);
       lobbyGfx.lineStyle(3, isDark ? 0x434366 : 0xcbd5e1, 1);
       lobbyGfx.strokeCircle(360, 240, 82);
 
-      // 외곽 테두리
       lobbyGfx.lineStyle(4, isDark ? 0x3c3c5c : 0xcbd5e1, 1);
       lobbyGfx.strokeRect(2, 2, 716, 476);
 
@@ -777,6 +772,7 @@
 
     function resetAvatarVisual(avatar) {
       if (!avatar) return;
+      avatar.container.setVisible(true);
       avatar.container.setAlpha(1);
       avatar.bodyGroup.setPosition(0, 0);
       avatar.bodyGroup.setScale(1, 1);
@@ -834,9 +830,7 @@
       otherIsMoving = false;
       otherLastPacketTime = 0;
 
-      if (typeof ctx.setHudText === 'function') {
-        ctx.setHudText('');
-      }
+      if (typeof ctx.setHudText === 'function') ctx.setHudText('');
       drawLobbyRoom(scene);
 
       const otherSpawn = getOtherSpawn();
@@ -848,6 +842,7 @@
 
       if (ctx.otherAvatar) {
         resetAvatarVisual(ctx.otherAvatar);
+        ctx.otherAvatar.container.setVisible(ctx.isPeerConnected());
         placeAvatar(ctx.otherAvatar, otherX, otherY);
       }
     }
@@ -942,13 +937,11 @@
     };
   })();
 
-  // 테마 상태 (기본값: 라이트 모드)
+  // ===== 테마 =====
   let currentTheme = 'light';
   try {
     const savedTheme = localStorage.getItem('ui-theme');
-    if (savedTheme === 'dark' || savedTheme === 'light') {
-      currentTheme = savedTheme;
-    }
+    if (savedTheme === 'dark' || savedTheme === 'light') currentTheme = savedTheme;
   } catch (e) {}
 
   function applyTheme(theme, save) {
@@ -964,18 +957,14 @@
     if (label) label.innerText = currentTheme === 'dark' ? '다크' : '라이트';
 
     if (save) {
-      try {
-        localStorage.setItem('ui-theme', currentTheme);
-      } catch (e) {}
+      try { localStorage.setItem('ui-theme', currentTheme); } catch (e) {}
     }
 
     updateAvatarTheme();
     if (activeGame && phaserScene && typeof activeGame.onThemeChange === 'function') {
       activeGame.onThemeChange(phaserScene, currentTheme);
     }
-    if (gameStarted) {
-      renderGameState();
-    }
+    if (gameStarted) renderGameState();
   }
 
   function updateAvatarTheme() {
@@ -1004,27 +993,28 @@
       return;
     }
     el.style.display = 'block';
-    if (el.innerText !== text) {
-      el.innerText = text;
-    }
+    if (el.innerText !== text) el.innerText = text;
   }
 
   function updateControlHint() {
     const el = document.getElementById('control-hint');
     if (!el) return;
     if (activeGame && activeGame.id === 'hexagon-heat') {
-      el.innerHTML = '방향키(↑↓←→) / WASD: 이동 · <b>Space</b>: 점프 · 절벽 밖으로 떨어지면 용암 물보라 후 중앙 리스폰!';
+      el.innerHTML = isSoloHexTest
+        ? '방향키(↑↓←→) / WASD: 이동 · <b>Space</b>: 점프 · <b>R / Enter</b>: 게임 오버 시 즉시 재시작'
+        : '방향키(↑↓←→) / WASD: 이동 · <b>Space</b>: 점프 · 안전한 색 발판 위에서 끝까지 살아남으세요!';
     } else {
       el.innerText = '방향키(↑↓←→) / WASD: 로비에서 자유롭게 이동하세요.';
     }
   }
 
-  // ===== 룰렛 이미지 사전 확인 =====
+  // ===== 룰렛 이미지 사전 로딩 (빈 경로일 때는 요청 안 함 -> 404 제거) =====
   const rouletteLoadedImages = {};
 
   function preloadRouletteImages() {
     MINIGAMES.forEach((mg) => {
       rouletteLoadedImages[mg.id] = false;
+      if (!mg.image) return;
       const img = new Image();
       img.onload = () => {
         rouletteLoadedImages[mg.id] = true;
@@ -1040,7 +1030,7 @@
     });
   }
 
-  // ===== 룰렛 상태 및 애니메이션 =====
+  // ===== 룰렛 애니메이션 =====
   let rouletteSpinId = 0;
   let activeRouletteSpinId = -1;
   let rouletteRafId = null;
@@ -1052,9 +1042,7 @@
     const t = Math.min(1, Math.max(0, u));
     const a = ROULETTE_ACCEL_RATIO;
     const exp = ROULETTE_CURVE_POWER + 1;
-    if (t <= a) {
-      return a * Math.pow(t / a, exp);
-    }
+    if (t <= a) return a * Math.pow(t / a, exp);
     const b = 1 - a;
     return 1 - b * Math.pow((1 - t) / b, exp);
   }
@@ -1085,7 +1073,7 @@
       fallback.className = 'roulette-thumb-fallback';
       fallback.innerHTML =
         `<div class="roulette-thumb-num">${mg.badge}</div>` +
-        `<div class="roulette-thumb-file">${mg.image}</div>`;
+        `<div class="roulette-thumb-sub">${mg.subLabel || ''}</div>`;
       thumb.appendChild(fallback);
 
       const img = document.createElement('img');
@@ -1121,11 +1109,8 @@
 
     rouletteCards.forEach((card, idx) => {
       card.classList.remove('is-passing');
-      if (idx === targetCardIndex) {
-        card.classList.add('is-winner');
-      } else {
-        card.classList.add('is-dimmed');
-      }
+      if (idx === targetCardIndex) card.classList.add('is-winner');
+      else card.classList.add('is-dimmed');
     });
 
     document.getElementById('roulette-wrap').classList.add('is-revealed');
@@ -1134,9 +1119,7 @@
 
     const descBox = document.getElementById('roulette-desc-box');
     descBox.style.display = 'block';
-    requestAnimationFrame(() => {
-      descBox.classList.add('show');
-    });
+    requestAnimationFrame(() => descBox.classList.add('show'));
   }
 
   function stopRoulette() {
@@ -1152,9 +1135,7 @@
       descBox.style.display = 'none';
     }
     const wrap = document.getElementById('roulette-wrap');
-    if (wrap) {
-      wrap.classList.remove('is-revealed');
-    }
+    if (wrap) wrap.classList.remove('is-revealed');
   }
 
   function startRoulette(spinId, minigameIndex, targetCardIndex, elapsedMs = 0) {
@@ -1239,13 +1220,11 @@
 
   function randomShirtColor() {
     let h = Math.floor(Math.random() * 360);
-    if (h >= 195 && h <= 230) {
-      h = (h + 55) % 360;
-    }
+    if (h >= 195 && h <= 230) h = (h + 55) % 360;
     return hslToHexInt(h, 0.78, 0.58);
   }
 
-  // ===== 네트워크 / 게임 모듈 상태 =====
+  // ===== 네트워크 / 상태 =====
   let peer = null;
   let conn = null;
   let isHost = false;
@@ -1258,7 +1237,6 @@
   let otherShirtColor = 0x95a5a6;
   let smileLoaded = false;
 
-  // 게임 루프 상태
   let gameState = {
     phase: 'LOBBY',
     remaining: 0,
@@ -1266,22 +1244,79 @@
     minigameIndex: 0,
     minigameName: MINIGAMES[0].name,
     spinId: 0,
-    targetCardIndex: ROULETTE_START_INDEX + 24
+    targetCardIndex: ROULETTE_START_INDEX + 24,
+    resultSummary: ''
   };
   let phaseStartTime = 0;
   let phaseEndTime = 0;
   let hostLoopTimer = null;
 
-  // Phaser 공용 변수
   let phaserGame = null;
   let gameStarted = false;
   let phaserScene = null;
   let myAvatar = null;
   let otherAvatar = null;
-  let cursors = null;
-  let wasd = null;
-  let spaceKey = null;
 
+  // ===== 직접 키보드 입력 감지 (브라우저/확장 프로그램/한글 IME 간섭 회피) =====
+  const keysDown = new Set();
+  let jumpQueued = false;
+  let restartQueued = false;
+
+  function normalizeKeyCode(e) {
+    if (e.code) return e.code;
+    const k = (e.key || '').toLowerCase();
+    if (k === 'arrowleft') return 'ArrowLeft';
+    if (k === 'arrowright') return 'ArrowRight';
+    if (k === 'arrowup') return 'ArrowUp';
+    if (k === 'arrowdown') return 'ArrowDown';
+    if (k === ' ') return 'Space';
+    if (k === 'w') return 'KeyW';
+    if (k === 'a') return 'KeyA';
+    if (k === 's') return 'KeyS';
+    if (k === 'd') return 'KeyD';
+    if (k === 'r') return 'KeyR';
+    if (k === 'enter') return 'Enter';
+    return '';
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (!gameStarted) {
+      keysDown.clear();
+      jumpQueued = false;
+      restartQueued = false;
+      return;
+    }
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+
+    const code = normalizeKeyCode(e);
+    if (code === 'Space' || code.startsWith('Arrow')) {
+      e.preventDefault();
+    }
+    if (code) keysDown.add(code);
+    if (code === 'Space' && !e.repeat) jumpQueued = true;
+    if ((code === 'KeyR' || code === 'Enter') && !e.repeat) restartQueued = true;
+  }, { capture: true, passive: false });
+
+  window.addEventListener('keyup', (e) => {
+    const code = normalizeKeyCode(e);
+    if (code) keysDown.delete(code);
+  }, { capture: true });
+
+  window.addEventListener('blur', () => {
+    keysDown.clear();
+    jumpQueued = false;
+    restartQueued = false;
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      keysDown.clear();
+      jumpQueued = false;
+      restartQueued = false;
+    }
+  });
+
+  // ===== 게임 모듈 연결 컨텍스트 =====
   function makeGameContext() {
     return {
       theme: currentTheme,
@@ -1293,7 +1328,13 @@
       setHudText,
       setAvatarDirection,
       animateAvatar: animateR6,
-      sendMove: sendMovePacket
+      sendMove: sendMovePacket,
+      sendGameEvent: sendGameEventPacket,
+      finishMatch: (info) => {
+        if (!isHost || isSoloHexTest || gameState.phase !== 'PLAYING') return;
+        gameState.resultSummary = (info && info.summary) ? info.summary : '';
+        setHostPhase('RESULT', PHASE_DURATIONS.RESULT, gameState.round);
+      }
     };
   }
 
@@ -1384,7 +1425,7 @@
     return true;
   }
 
-  // 0) 사선 맵 단독 테스트 (바로 Hexagon Heat 맵으로 진입)
+  // 0) Hexagon Heat 혼자 플레이
   function startSoloTest() {
     if (!ensureDependencies(false)) return;
     resetPeer();
@@ -1405,14 +1446,15 @@
       minigameIndex: 0,
       minigameName: MINIGAMES[0].name,
       spinId: 0,
-      targetCardIndex: ROULETTE_START_INDEX + 24
+      targetCardIndex: ROULETTE_START_INDEX + 24,
+      resultSummary: ''
     };
 
     enterGameScreen();
-    setConnState('오프라인 맵 테스트', 'ok');
+    setConnState('오프라인 생존 모드', 'ok');
   }
 
-  // 1) 방 만들기 (방장) -> 기본 로비로 시작
+  // 1) 방 만들기 (기본 로비로 시작)
   function createRoom() {
     if (!ensureDependencies(true)) return;
 
@@ -1432,7 +1474,8 @@
       minigameIndex: 0,
       minigameName: MINIGAMES[0].name,
       spinId: 0,
-      targetCardIndex: ROULETTE_START_INDEX + 24
+      targetCardIndex: ROULETTE_START_INDEX + 24,
+      resultSummary: ''
     };
     setStatus('방을 만드는 중...');
 
@@ -1440,7 +1483,7 @@
 
     peer.on('open', () => {
       enterGameScreen();
-      setConnState('친구 대기 중... (혼자 룰렛 테스트 가능)', 'waiting');
+      setConnState('친구 대기 중... (혼자 테스트 가능)', 'waiting');
       startHostLoopTimer();
     });
 
@@ -1455,7 +1498,7 @@
     });
   }
 
-  // 2) 방 입장하기 (참가자) -> 기본 로비로 시작 (방장이 게임 중이면 상태 수신 후 자동 전환)
+  // 2) 방 입장하기
   function joinRoom() {
     if (!ensureDependencies(true)) return;
 
@@ -1481,7 +1524,8 @@
       minigameIndex: 0,
       minigameName: MINIGAMES[0].name,
       spinId: 0,
-      targetCardIndex: ROULETTE_START_INDEX + 24
+      targetCardIndex: ROULETTE_START_INDEX + 24,
+      resultSummary: ''
     };
     setStatus(roomCode + ' 방에 연결 중...');
 
@@ -1500,6 +1544,10 @@
   function leaveGame() {
     resetPeer();
     stopRoulette();
+    keysDown.clear();
+    jumpQueued = false;
+    restartQueued = false;
+
     if (hostLoopTimer) {
       clearInterval(hostLoopTimer);
       hostLoopTimer = null;
@@ -1536,9 +1584,7 @@
       setConnState('🟢 상대방 연결됨!', 'ok');
       if (otherAvatar) otherAvatar.container.setVisible(true);
 
-      if (isHost) {
-        sendState();
-      }
+      if (isHost) sendState();
       sendMyAvatar();
       if (activeGame && typeof activeGame.sendCurrentPosition === 'function') {
         activeGame.sendCurrentPosition();
@@ -1555,11 +1601,15 @@
         if (typeof activeGame.onRemoteMove === 'function') {
           activeGame.onRemoteMove(data);
         }
+      } else if (data.type === 'gameEvent') {
+        if (!activeGame) return;
+        if (data.mode && data.mode !== activeGame.id) return;
+        if (typeof activeGame.onGameEvent === 'function') {
+          activeGame.onGameEvent(data);
+        }
       } else if (data.type === 'avatar') {
         otherShirtColor = data.shirtColor;
-        if (otherAvatar) {
-          setAvatarShirtColor(otherAvatar, otherShirtColor);
-        }
+        if (otherAvatar) setAvatarShirtColor(otherAvatar, otherShirtColor);
       } else if (data.type === 'state' && !isHost) {
         applyIncomingState(data);
       }
@@ -1580,6 +1630,7 @@
         stopRoulette();
         gameState.phase = 'LOBBY';
         gameState.remaining = 0;
+        gameState.resultSummary = '';
         syncActiveGameForPhase();
         renderGameState();
       }
@@ -1588,19 +1639,17 @@
 
   function sendMovePacket(payload) {
     if (!conn || !conn.open || !activeGame) return;
-    conn.send({
-      type: 'move',
-      mode: activeGame.id,
-      ...payload
-    });
+    conn.send({ type: 'move', mode: activeGame.id, ...payload });
+  }
+
+  function sendGameEventPacket(payload) {
+    if (!conn || !conn.open || !activeGame) return;
+    conn.send({ type: 'gameEvent', mode: activeGame.id, ...payload });
   }
 
   function sendMyAvatar() {
     if (!conn || !conn.open) return;
-    conn.send({
-      type: 'avatar',
-      shirtColor: myShirtColor
-    });
+    conn.send({ type: 'avatar', shirtColor: myShirtColor });
   }
 
   function sendState() {
@@ -1614,6 +1663,7 @@
       minigameName: gameState.minigameName,
       spinId: gameState.spinId,
       targetCardIndex: gameState.targetCardIndex,
+      resultSummary: gameState.resultSummary || '',
       elapsedMs: gameState.phase === 'INTRO' ? Math.max(0, Date.now() - phaseStartTime) : 0
     });
   }
@@ -1626,10 +1676,9 @@
     gameState.minigameName = data.minigameName || MINIGAMES[0].name;
     gameState.spinId = data.spinId || 0;
     gameState.targetCardIndex = data.targetCardIndex || (ROULETTE_START_INDEX + 24);
+    gameState.resultSummary = data.resultSummary || '';
 
-    if (gameState.phase !== 'INTRO') {
-      stopRoulette();
-    }
+    if (gameState.phase !== 'INTRO') stopRoulette();
 
     syncActiveGameForPhase();
     renderGameState();
@@ -1651,9 +1700,10 @@
     phaseStartTime = Date.now();
     phaseEndTime = durationMs > 0 ? phaseStartTime + durationMs : 0;
 
-    if (nextPhase !== 'INTRO') {
-      stopRoulette();
+    if (nextPhase === 'LOBBY' || nextPhase === 'INTRO') {
+      gameState.resultSummary = '';
     }
+    if (nextPhase !== 'INTRO') stopRoulette();
 
     syncActiveGameForPhase();
     renderGameState();
@@ -1688,6 +1738,14 @@
     setHostPhase('INTRO', PHASE_DURATIONS.INTRO, gameState.round + 1);
   }
 
+  function startHexDirectly() {
+    if (!isHost || isSoloHexTest || gameState.phase !== 'LOBBY') return;
+    gameState.minigameIndex = 0;
+    gameState.minigameName = MINIGAMES[0].name;
+    gameState.resultSummary = '';
+    setHostPhase('PLAYING', MINIGAMES[0].playDurationMs || PHASE_DURATIONS.PLAYING, gameState.round + 1);
+  }
+
   function startHostLoopTimer() {
     if (hostLoopTimer) clearInterval(hostLoopTimer);
     hostLoopTimer = setInterval(() => {
@@ -1698,8 +1756,13 @@
 
       if (leftMs <= 0) {
         if (gameState.phase === 'INTRO') {
-          setHostPhase('PLAYING', PHASE_DURATIONS.PLAYING, gameState.round);
+          const picked = MINIGAMES[gameState.minigameIndex];
+          const playMs = (picked && picked.playDurationMs) ? picked.playDurationMs : PHASE_DURATIONS.PLAYING;
+          setHostPhase('PLAYING', playMs, gameState.round);
         } else if (gameState.phase === 'PLAYING') {
+          if (!gameState.resultSummary) {
+            gameState.resultSummary = '시간 종료! 전원 공동 생존';
+          }
           setHostPhase('RESULT', PHASE_DURATIONS.RESULT, gameState.round);
         } else if (gameState.phase === 'RESULT') {
           setHostPhase('LOBBY', 0, gameState.round);
@@ -1715,9 +1778,11 @@
   function renderGameState() {
     const meta = PHASE_META[gameState.phase];
     document.getElementById('phase-badge').innerText = isSoloHexTest
-      ? '현재 단계: 사선 맵 혼자 테스트'
+      ? '현재 단계: Hexagon Heat 혼자 플레이'
       : `현재 단계: ${meta.label}`;
-    document.getElementById('round-label').innerText = `라운드: ${gameState.round}`;
+    document.getElementById('round-label').innerText = isSoloHexTest
+      ? '모드: 생존'
+      : `라운드: ${gameState.round}`;
     document.getElementById('timer-label').innerText =
       gameState.phase === 'LOBBY' ? '남은 시간: -' : `남은 시간: ${gameState.remaining}초`;
 
@@ -1729,6 +1794,7 @@
     const descBox = document.getElementById('roulette-desc-box');
     const lobbyBar = document.getElementById('lobby-bar');
     const startBtn = document.getElementById('start-btn');
+    const quickHexBtn = document.getElementById('quick-hex-btn');
     const lobbyHint = document.getElementById('lobby-hint');
 
     if (gameState.phase === 'LOBBY') {
@@ -1737,12 +1803,12 @@
       rouletteWrap.style.display = 'none';
       descBox.style.display = 'none';
       lobbyBar.style.display = 'flex';
-      startBtn.style.display = (isHost && !isSoloHexTest) ? 'block' : 'none';
+      const showHostBtns = isHost && !isSoloHexTest;
+      startBtn.style.display = showHostBtns ? 'block' : 'none';
+      quickHexBtn.style.display = showHostBtns ? 'block' : 'none';
       lobbyHint.innerText = isSoloHexTest
-        ? "사선 맵 혼자 테스트 중 · 오른쪽 위 '나가기'로 복귀"
-        : (isHost
-          ? '기본 로비에서 자유롭게 이동하고 룰렛을 돌려 시작하세요!'
-          : '자유 이동 중 · 방장이 라운드를 시작하길 대기 중');
+        ? "생존 플레이 중 · 'R' 재시작 / '나가기' 복귀"
+        : (isHost ? '' : '자유 이동 중 · 방장 시작 대기');
     } else if (gameState.phase === 'INTRO') {
       lobbyBar.style.display = 'none';
       overlay.classList.add('intro-mode');
@@ -1764,8 +1830,8 @@
       rouletteWrap.style.display = 'none';
       descBox.style.display = 'none';
       sub.style.display = 'block';
-      title.innerText = `🏁 라운드 ${gameState.round} 결과`;
-      sub.innerText = `진행한 게임: ${gameState.minigameName}`;
+      title.innerText = `🏁 라운드 ${gameState.round} 결과 (${gameState.minigameName})`;
+      sub.innerText = gameState.resultSummary || '라운드 종료!';
       timer.innerText = `${gameState.remaining}초 후 로비`;
     }
   }
@@ -1778,7 +1844,7 @@
     document.getElementById('game-container').style.display = 'block';
     document.getElementById('room-code-display').innerText = roomCode;
     document.getElementById('role-label').innerText = isSoloHexTest
-      ? '사선 맵 테스트'
+      ? '혼자 플레이'
       : (isHost ? '방장' : '참가자');
 
     updateControlHint();
@@ -1871,20 +1937,14 @@
     container.setSize(50, 68);
 
     const avatar = {
-      container,
-      shadow,
-      bodyGroup,
+      container, shadow, bodyGroup,
       leftLeg, rightLeg, leftLegPivot, rightLegPivot,
       leftArm, rightArm, leftArmPivot, rightArmPivot,
       torsoFront, torsoSide, collar,
       head, headShade,
       smileImg, frontFace, sideFace,
-      tag,
-      shirtColor,
-      dir: null,
-      walkPhase: 0,
-      walkBlend: 0,
-      turnPop: 0
+      tag, shirtColor,
+      dir: null, walkPhase: 0, walkBlend: 0, turnPop: 0
     };
 
     setAvatarDirection(avatar, 'down', false);
@@ -1921,7 +1981,6 @@
         avatar.sideFace.setVisible(true);
         g.bringToTop(avatar.sideFace);
       }
-
       g.bringToTop(avatar.rightArmPivot);
     } else if (dir === 'up') {
       avatar.torsoFront.setVisible(true);
@@ -1974,11 +2033,11 @@
     setAvatarDirection(avatar, dir, true);
 
     const g = avatar.bodyGroup;
-    const isAir = wz > 0.5 && !isFalling;
+    const isAir = wz > 1 && !isFalling;
 
     if (isFalling) {
       const wobble = Math.sin(time * 0.025);
-      const fallScale = Math.max(0.35, 1 + wz / 240);
+      const fallScale = Math.max(0.35, 1 + Math.min(0, wz) / 220);
       const sign = dir === 'left' ? -1 : 1;
 
       g.y = -wz;
@@ -2125,21 +2184,20 @@
     }
   }
 
-  // ===== Phaser 2D 실행 (로비 / 미니게임 모듈 연결 통로) =====
+  // ===== Phaser 2D 실행 =====
   function startPhaser() {
     if (phaserGame) {
       phaserGame.destroy(true);
       phaserGame = null;
     }
-    const config = {
+    phaserGame = new Phaser.Game({
       type: Phaser.AUTO,
       width: 720,
       height: 480,
       parent: 'phaser-canvas',
       backgroundColor: currentTheme === 'dark' ? '#181825' : '#e2e8f0',
       scene: { preload, create, update }
-    };
-    phaserGame = new Phaser.Game(config);
+    });
   }
 
   function preload() {
@@ -2158,15 +2216,6 @@
     otherAvatar = createR6Avatar(this, otherShirtColor, '상대', isDark ? 'rgba(59,130,246,0.85)' : 'rgba(29,78,216,0.88)');
     otherAvatar.container.setVisible(isPeerConnected);
 
-    cursors = this.input.keyboard.createCursorKeys();
-    wasd = this.input.keyboard.addKeys({
-      up: Phaser.Input.Keyboard.KeyCodes.W,
-      down: Phaser.Input.Keyboard.KeyCodes.S,
-      left: Phaser.Input.Keyboard.KeyCodes.A,
-      right: Phaser.Input.Keyboard.KeyCodes.D
-    });
-    spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
-
     if (activeGame && typeof activeGame.init === 'function') {
       activeGame.init(this, makeGameContext());
     }
@@ -2180,39 +2229,6 @@
     }
   }
 
-  // ===== 직접 키보드 입력 감지 (Phaser/확장 프로그램/한글 모드 충돌 회피) =====
-  const keysDown = new Set();
-  let jumpQueued = false;
-
-  window.addEventListener('keydown', (e) => {
-    if (!gameStarted) {
-      keysDown.clear();
-      jumpQueued = false;
-      return;
-    }
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-
-    const code = e.code || '';
-    if (code === 'Space' || code.startsWith('Arrow')) {
-      e.preventDefault();
-    }
-    if (code) {
-      keysDown.add(code);
-    }
-    if (code === 'Space' && !e.repeat) {
-      jumpQueued = true;
-    }
-  }, { capture: true, passive: false });
-
-  window.addEventListener('keyup', (e) => {
-    if (e.code) keysDown.delete(e.code);
-  }, { capture: true });
-
-  window.addEventListener('blur', () => {
-    keysDown.clear();
-    jumpQueued = false;
-  });
-
   function update(time, delta) {
     if (!activeGame || typeof activeGame.update !== 'function') return;
 
@@ -2225,19 +2241,19 @@
     if (keysDown.has('ArrowDown') || keysDown.has('KeyS')) iy += 1;
 
     const jumpPressed = jumpQueued;
+    const restartPressed = restartQueued;
     jumpQueued = false;
+    restartQueued = false;
 
-    const input = {
+    activeGame.update(this, time, dt, {
       ix,
       iy,
       jumpPressed,
+      restartPressed,
+      phase: gameState.phase,
       canControl: gameState.phase === 'LOBBY' || gameState.phase === 'PLAYING'
-    };
-
-    activeGame.update(this, time, dt, input);
+    });
   }
-
-
 
   // ===== UI 이벤트 연결 =====
   document.getElementById('solo-test-btn').addEventListener('click', (e) => {
@@ -2260,12 +2276,15 @@
     e.target.blur();
     startRound();
   });
+  document.getElementById('quick-hex-btn').addEventListener('click', (e) => {
+    e.target.blur();
+    startHexDirectly();
+  });
   document.getElementById('theme-toggle').addEventListener('change', (e) => {
     applyTheme(e.target.checked ? 'dark' : 'light', true);
     e.target.blur();
   });
 
-  // 초기화
   applyTheme(currentTheme, false);
   preloadRouletteImages();
 </script>
