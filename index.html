@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <title>2D 에픽 미니게임즈 - R6 아바타 테스트</title>
+  <title>2D 에픽 미니게임즈 - 게임 루프 테스트</title>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
@@ -204,16 +204,11 @@
 <script>
   const ROOM_PREFIX = 'lol-game-room-';
 
-  // R6 아바타 기본 색상 설정
-  const SKIN_COLOR = 0xffcca0;    // 살구색 피부
-  const PANTS_COLOR = 0x3e6fa8;   // 미디엄 데님 블루 (청바지)
-  const OUTLINE_COLOR = 0x151520; // 외곽선
-
   // 단계별 지속 시간 (밀리초)
   const PHASE_DURATIONS = {
-    INTRO: 3000,
-    PLAYING: 20000,
-    RESULT: 4000
+    INTRO: 3000,    // 예고 3초
+    PLAYING: 20000, // 미니게임 20초
+    RESULT: 4000    // 결과 4초
   };
 
   // 단계별 화면 설정
@@ -224,32 +219,6 @@
     RESULT:  { label: '결과',          bg: '#402c32' }
   };
 
-  // HSL -> 16진수 정수 변환 (밝고 선명한 랜덤 옷 색 생성용)
-  function hslToHexInt(h, s, l) {
-    const c = (1 - Math.abs(2 * l - 1)) * s;
-    const x = c * (1 - Math.abs((h / 60) % 2 - 1));
-    const m = l - c / 2;
-    let r = 0, g = 0, b = 0;
-    if (h < 60)       { r = c; g = x; b = 0; }
-    else if (h < 120) { r = x; g = c; b = 0; }
-    else if (h < 180) { r = 0; g = c; b = x; }
-    else if (h < 240) { r = 0; g = x; b = c; }
-    else if (h < 300) { r = x; g = 0; b = c; }
-    else              { r = c; g = 0; b = x; }
-    return (Math.round((r + m) * 255) << 16) |
-           (Math.round((g + m) * 255) << 8) |
-           Math.round((b + m) * 255);
-  }
-
-  function randomShirtColor() {
-    let h = Math.floor(Math.random() * 360);
-    // 청바지 색(파랑 계열)과 겹치지 않게 비켜가기
-    if (h >= 195 && h <= 230) {
-      h = (h + 55) % 360;
-    }
-    return hslToHexInt(h, 0.78, 0.58);
-  }
-
   // 네트워크 상태
   let peer = null;
   let conn = null;
@@ -257,12 +226,7 @@
   let isPeerConnected = false;
   let roomCode = '';
 
-  // 아바타 색상 상태
-  let myShirtColor = randomShirtColor();
-  let otherShirtColor = 0x95a5a6;
-  let smileLoaded = false;
-
-  // 게임 루프 상태
+  // 게임 루프 상태 (방장이 원본 관리, 참가자는 수신해서 표시)
   let gameState = {
     phase: 'LOBBY',
     remaining: 0,
@@ -275,11 +239,8 @@
   // Phaser 변수
   let gameStarted = false;
   let phaserScene = null;
-  let myAvatar = null;
-  let otherAvatar = null;
   let myPlayer = null;
   let otherPlayer = null;
-  let otherLastMoveTime = 0;
   let cursors = null;
   let wasd = null;
   let lastSendTime = 0;
@@ -313,7 +274,6 @@
     resetPeer();
     isHost = true;
     roomCode = makeCode();
-    myShirtColor = randomShirtColor();
     setStatus('방을 만드는 중...');
 
     peer = new Peer(ROOM_PREFIX + roomCode);
@@ -326,6 +286,7 @@
     });
 
     peer.on('connection', (connection) => {
+      // 이 단계는 1:1 기준 (새 연결이 오면 기존 연결 교체)
       if (conn && conn.open) conn.close();
       conn = connection;
       setupConnection();
@@ -347,7 +308,6 @@
     resetPeer();
     isHost = false;
     roomCode = input;
-    myShirtColor = randomShirtColor();
     setStatus(roomCode + ' 방에 연결 중...');
 
     peer = new Peer();
@@ -371,10 +331,10 @@
       document.getElementById('conn-state').style.color = '#00ff88';
       if (otherPlayer) otherPlayer.setVisible(true);
 
+      // 방장은 들어온 참가자에게 현재 단계/시간을 즉시 동기화
       if (isHost) {
         sendState();
       }
-      sendMyAvatar();
       sendMyPosition();
     };
 
@@ -383,16 +343,8 @@
 
     conn.on('data', (data) => {
       if (data.type === 'move' && otherPlayer) {
-        if (otherPlayer.x !== data.x || otherPlayer.y !== data.y) {
-          otherLastMoveTime = performance.now();
-        }
         otherPlayer.x = data.x;
         otherPlayer.y = data.y;
-      } else if (data.type === 'avatar') {
-        otherShirtColor = data.shirtColor;
-        if (otherAvatar) {
-          otherAvatar.torso.setFillStyle(otherShirtColor);
-        }
       } else if (data.type === 'state' && !isHost) {
         applyIncomingState(data);
       }
@@ -406,6 +358,7 @@
         : '🔴 방장 연결이 끊어졌습니다.';
       document.getElementById('conn-state').style.color = '#ff5555';
 
+      // 참가자는 방장이 나가면 안내 멈춤 방지를 위해 로비로 복귀
       if (!isHost) {
         gameState.phase = 'LOBBY';
         gameState.remaining = 0;
@@ -414,14 +367,7 @@
     });
   }
 
-  function sendMyAvatar() {
-    if (!conn || !conn.open) return;
-    conn.send({
-      type: 'avatar',
-      shirtColor: myShirtColor
-    });
-  }
-
+  // 방장이 현재 상태를 참가자에게 전송
   function sendState() {
     if (!isHost || !conn || !conn.open) return;
     conn.send({
@@ -433,6 +379,7 @@
     });
   }
 
+  // 참가자가 상태 신호를 받았을 때 적용
   function applyIncomingState(data) {
     const prevPhase = gameState.phase;
     gameState.phase = data.phase;
@@ -446,6 +393,7 @@
     renderGameState();
   }
 
+  // 방장 전용: 단계 전환 함수
   function setHostPhase(nextPhase, durationMs, roundNumber) {
     gameState.phase = nextPhase;
     gameState.round = roundNumber;
@@ -459,11 +407,13 @@
     sendState();
   }
 
+  // 방장 전용: "라운드 시작" 버튼 클릭
   function startRound() {
     if (!isHost || gameState.phase !== 'LOBBY') return;
     setHostPhase('INTRO', PHASE_DURATIONS.INTRO, gameState.round + 1);
   }
 
+  // 방장 전용: Date.now() 기반 루프 타이머 (탭 지연에도 시간이 맞도록 설계)
   function startHostLoopTimer() {
     if (hostLoopTimer) clearInterval(hostLoopTimer);
     hostLoopTimer = setInterval(() => {
@@ -488,6 +438,7 @@
     }, 150);
   }
 
+  // 현재 gameState를 화면(UI + 배경색)에 반영
   function renderGameState() {
     const meta = PHASE_META[gameState.phase];
     document.getElementById('phase-badge').innerText = `현재 단계: ${meta.label}`;
@@ -566,67 +517,6 @@
     sendMyPosition();
   }
 
-  // R6 아바타 생성 함수 (가로 50 x 세로 68)
-  function createR6Avatar(scene, x, y, shirtColor, labelText, labelColor) {
-    // 1. 바지 (청바지 색)
-    const leftLeg = scene.add.rectangle(-6.5, 22, 13, 24, PANTS_COLOR).setStrokeStyle(1.5, OUTLINE_COLOR);
-    const rightLeg = scene.add.rectangle(6.5, 22, 13, 24, PANTS_COLOR).setStrokeStyle(1.5, OUTLINE_COLOR);
-
-    // 2. 팔 (살구색)
-    const leftArm = scene.add.rectangle(-19, -2, 12, 24, SKIN_COLOR).setStrokeStyle(1.5, OUTLINE_COLOR);
-    const rightArm = scene.add.rectangle(19, -2, 12, 24, SKIN_COLOR).setStrokeStyle(1.5, OUTLINE_COLOR);
-
-    // 3. 몸통 (랜덤 옷 색)
-    const torso = scene.add.rectangle(0, -2, 26, 24, shirtColor).setStrokeStyle(1.5, OUTLINE_COLOR);
-
-    // 4. 머리 (모서리 살짝 둥근 살구색 블록)
-    const head = scene.add.graphics();
-    head.fillStyle(SKIN_COLOR, 1);
-    head.fillRoundedRect(-10, -34, 20, 20, 4);
-    head.lineStyle(1.5, OUTLINE_COLOR, 1);
-    head.strokeRoundedRect(-10, -34, 20, 20, 4);
-
-    // 5. 얼굴 (smile.png가 있으면 텍스처 사용, 없으면 코드 스마일 사용)
-    let face;
-    if (smileLoaded && scene.textures.exists('smile')) {
-      face = scene.add.image(0, -24, 'smile').setDisplaySize(18, 18);
-    } else {
-      face = scene.add.graphics();
-      face.fillStyle(0x111111, 1);
-      face.fillEllipse(-3.6, -26.2, 2.8, 3.8); // 왼쪽 눈
-      face.fillEllipse(3.6, -26.2, 2.8, 3.8);  // 오른쪽 눈
-      face.lineStyle(1.9, 0x111111, 1);
-      face.beginPath();
-      face.arc(0, -24.5, 5.2, 0.22 * Math.PI, 0.78 * Math.PI, false); // 웃는 입
-      face.strokePath();
-    }
-
-    // 6. 머리 위 이름표 ("나" / "상대")
-    const tag = scene.add.text(0, -45, labelText, {
-      fontSize: '12px',
-      color: labelColor,
-      fontFamily: 'Malgun Gothic, sans-serif',
-      fontStyle: 'bold'
-    }).setOrigin(0.5);
-
-    const container = scene.add.container(x, y, [
-      leftLeg, rightLeg, leftArm, rightArm, torso, head, face, tag
-    ]);
-    container.setSize(50, 68);
-
-    return { container, torso, leftArm, rightArm, leftLeg, rightLeg };
-  }
-
-  // 걸을 때 팔다리가 살짝 위아래로 움직이는 R6 애니메이션
-  function animateR6(avatar, isMoving, time) {
-    if (!avatar) return;
-    const swing = isMoving ? Math.sin(time * 0.02) * 2.5 : 0;
-    avatar.leftArm.y = -2 + swing;
-    avatar.rightArm.y = -2 - swing;
-    avatar.leftLeg.y = 22 - swing;
-    avatar.rightLeg.y = 22 + swing;
-  }
-
   // 4) Phaser 2D 실행
   function startPhaser() {
     const config = {
@@ -639,35 +529,25 @@
         default: 'arcade',
         arcade: { gravity: { y: 0 } }
       },
-      scene: { preload, create, update }
+      scene: { create, update }
     };
     new Phaser.Game(config);
-  }
-
-  function preload() {
-    // smile.png 로딩에 성공했을 때만 smileLoaded = true
-    this.load.on('filecomplete-image-smile', () => {
-      smileLoaded = true;
-    });
-    this.load.image('smile', 'smile.png');
   }
 
   function create() {
     phaserScene = this;
     this.cameras.main.setBackgroundColor(PHASE_META[gameState.phase].bg);
 
+    const myColor = isHost ? 0x00ff88 : 0x58a6ff;
+    const otherColor = isHost ? 0x58a6ff : 0x00ff88;
     const mySpawn = getMySpawn();
     const otherSpawn = isHost ? { x: 520, y: 240 } : { x: 200, y: 240 };
 
-    // 내 R6 아바타 (물리 엔진 적용)
-    myAvatar = createR6Avatar(this, mySpawn.x, mySpawn.y, myShirtColor, '나', '#00ff88');
-    myPlayer = myAvatar.container;
+    myPlayer = this.add.rectangle(mySpawn.x, mySpawn.y, 40, 40, myColor);
     this.physics.add.existing(myPlayer);
     myPlayer.body.setCollideWorldBounds(true);
 
-    // 상대 R6 아바타
-    otherAvatar = createR6Avatar(this, otherSpawn.x, otherSpawn.y, otherShirtColor, '상대', '#d7e3fc');
-    otherPlayer = otherAvatar.container;
+    otherPlayer = this.add.rectangle(otherSpawn.x, otherSpawn.y, 40, 40, otherColor);
     otherPlayer.setVisible(isPeerConnected);
 
     cursors = this.input.keyboard.createCursorKeys();
@@ -680,11 +560,10 @@
   }
 
   function update(time) {
-    if (!myPlayer || !myAvatar) return;
+    if (!myPlayer) return;
 
     const speed = 280;
     const canMove = gameState.phase === 'LOBBY' || gameState.phase === 'PLAYING';
-    let isMoving = false;
 
     if (!canMove) {
       myPlayer.body.setVelocity(0, 0);
@@ -697,16 +576,12 @@
       if (cursors.down.isDown || wasd.down.isDown) vy += 1;
 
       if (vx !== 0 || vy !== 0) {
-        isMoving = true;
         myPlayer.body.setVelocity(vx, vy);
         myPlayer.body.velocity.normalize().scale(speed);
       } else {
         myPlayer.body.setVelocity(0, 0);
       }
     }
-
-    animateR6(myAvatar, isMoving, time);
-    animateR6(otherAvatar, performance.now() - otherLastMoveTime < 150, time);
 
     if (conn && conn.open && time - lastSendTime > 50) {
       lastSendTime = time;
