@@ -2,9 +2,10 @@
 <html lang="ko" data-theme="light">
 <head>
   <meta charset="UTF-8">
-  <title>2D 에픽 미니게임즈 - 게임 룰렛</title>
+  <title>2D 에픽 미니게임즈 - 모듈 구조</title>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="games/hexagon-heat.js"></script>
   <style>
     :root, [data-theme="light"] {
       --bg-page: #f1f5f9;
@@ -65,7 +66,7 @@
       --overlay-timer: #ffd166;
       --timer-pill-bg: #3b3054;
       --timer-pill-text: #ffd166;
-      --lobby-bar-bg: rgba(20, 20, 35, 0.85);
+      --lobby-bar-bg: rgba(20, 20, 35, 0.86);
       --lobby-hint: #cbd5e1;
       --switch-track: #5865f2;
       --switch-knob: #ffffff;
@@ -84,7 +85,7 @@
 
     body {
       margin: 0;
-      padding: 64px 16px 24px;
+      padding: 60px 16px 24px;
       display: flex;
       flex-direction: column;
       justify-content: center;
@@ -99,8 +100,8 @@
     /* 오른쪽 상단 다크 모드 스위치 */
     .theme-toggle-wrap {
       position: fixed;
-      top: 16px;
-      right: 20px;
+      top: 14px;
+      right: 18px;
       z-index: 1000;
       display: flex;
       align-items: center;
@@ -155,24 +156,24 @@
     #lobby {
       background: var(--card-bg);
       border: 1px solid var(--border-color);
-      padding: 30px;
+      padding: 28px 30px;
       border-radius: 14px;
       text-align: center;
       box-shadow: var(--card-shadow);
-      width: 320px;
+      width: 330px;
       transition: background 0.2s, border-color 0.2s;
     }
     .divider {
       border: none;
       border-top: 1px solid var(--divider-color);
-      margin: 20px 0;
+      margin: 18px 0;
     }
     button {
       background: #00d285;
       color: #111111;
       border: none;
-      padding: 12px 20px;
-      font-size: 16px;
+      padding: 12px 18px;
+      font-size: 15px;
       font-weight: bold;
       border-radius: 8px;
       cursor: pointer;
@@ -185,6 +186,25 @@
       color: #ffffff;
     }
     button.secondary:hover { background: #4752c4; }
+    button.solo {
+      background: #f59e0b;
+      color: #111111;
+      margin-top: 0;
+    }
+    button.solo:hover { background: #d97706; }
+    button.ghost {
+      width: auto;
+      margin-top: 0;
+      padding: 4px 10px;
+      font-size: 12px;
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border-color);
+    }
+    button.ghost:hover {
+      background: var(--input-bg);
+      color: var(--text-main);
+    }
 
     input[type="text"] {
       width: 100%;
@@ -195,7 +215,7 @@
       border: 1px solid var(--border-color);
       background: var(--input-bg);
       color: var(--input-text);
-      margin-top: 15px;
+      margin-top: 4px;
       text-transform: uppercase;
       letter-spacing: 3px;
       transition: background 0.2s, color 0.2s, border-color 0.2s;
@@ -206,10 +226,11 @@
     }
 
     #status {
-      margin-top: 15px;
+      margin-top: 14px;
       font-size: 14px;
       color: var(--badge-color);
       min-height: 20px;
+      word-break: keep-all;
     }
 
     #game-container {
@@ -220,21 +241,27 @@
     }
     #room-banner {
       margin-bottom: 8px;
-      font-size: 15px;
+      font-size: 14px;
       background: var(--card-bg);
       border: 1px solid var(--border-color);
-      padding: 8px 16px;
+      padding: 7px 14px;
       border-radius: 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
       box-shadow: var(--card-shadow);
+    }
+    .banner-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
     #room-code-display {
       color: var(--code-color);
       font-weight: bold;
       letter-spacing: 2px;
-      font-size: 18px;
+      font-size: 17px;
     }
     .state-waiting { color: var(--status-waiting); }
     .state-ok { color: var(--status-ok); }
@@ -245,11 +272,11 @@
       background: var(--phase-bar-bg);
       border: 1px solid var(--border-color);
       border-radius: 8px;
-      padding: 8px 16px;
+      padding: 7px 14px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 15px;
+      font-size: 14px;
       font-weight: bold;
     }
     #phase-badge {
@@ -263,10 +290,30 @@
       overflow: hidden;
       border: 1px solid var(--border-color);
       box-shadow: var(--card-shadow);
+      background: var(--phase-bar-bg);
     }
+
+    #tile-hud {
+      display: none;
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      z-index: 6;
+      background: rgba(15, 23, 42, 0.72);
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: bold;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      pointer-events: none;
+      backdrop-filter: blur(2px);
+    }
+
     #center-overlay {
       position: absolute;
       inset: 0;
+      z-index: 20;
       display: none;
       flex-direction: column;
       justify-content: center;
@@ -443,7 +490,6 @@
       max-width: 108px;
     }
 
-    /* 확정 후 나타나는 미니게임 설명 박스 */
     #roulette-desc-box {
       display: none;
       width: 560px;
@@ -476,25 +522,32 @@
 
     #lobby-bar {
       position: absolute;
-      bottom: 18px;
+      bottom: 10px;
       left: 50%;
       transform: translateX(-50%);
+      z-index: 15;
       display: none;
-      flex-direction: column;
+      flex-direction: row;
       align-items: center;
-      gap: 6px;
+      gap: 12px;
       background: var(--lobby-bar-bg);
-      padding: 12px 20px;
-      border-radius: 10px;
+      padding: 6px 14px;
+      border-radius: 999px;
       border: 1px solid var(--border-color);
+      white-space: nowrap;
+      box-shadow: var(--card-shadow);
     }
     #start-btn {
-      width: 200px;
+      width: auto;
       margin-top: 0;
+      padding: 7px 16px;
+      font-size: 13px;
+      border-radius: 999px;
     }
     #lobby-hint {
-      font-size: 13px;
+      font-size: 12px;
       color: var(--lobby-hint);
+      font-weight: bold;
     }
     #control-hint {
       color: var(--text-muted);
@@ -516,8 +569,9 @@
   <!-- 1. 입장 전 로비 -->
   <div id="lobby">
     <h2>🎮 에픽 미니게임즈 실험실</h2>
-    <button id="create-room-btn">방 만들기 (방장)</button>
+    <button id="solo-test-btn" class="solo">🌋 사선 맵 혼자 테스트</button>
     <hr class="divider">
+    <button id="create-room-btn">방 만들기 (방장)</button>
     <input type="text" id="codeInput" placeholder="방 코드 입력 (예: A1B2)" maxlength="6">
     <button id="join-room-btn" class="secondary">방 입장하기</button>
     <div id="status"></div>
@@ -527,7 +581,10 @@
   <div id="game-container">
     <div id="room-banner">
       <span>방 코드: <span id="room-code-display">----</span> (<span id="role-label">-</span>)</span>
-      <span id="conn-state" class="state-waiting">상대방 기다리는 중...</span>
+      <div class="banner-right">
+        <span id="conn-state" class="state-waiting">상대방 기다리는 중...</span>
+        <button id="leave-btn" class="ghost">나가기</button>
+      </div>
     </div>
 
     <div id="phase-bar">
@@ -538,6 +595,7 @@
 
     <div id="stage">
       <div id="phaser-canvas"></div>
+      <div id="tile-hud"></div>
 
       <!-- 예고(룰렛) / 결과 중앙 안내판 -->
       <div id="center-overlay">
@@ -561,33 +619,35 @@
         </div>
       </div>
 
-      <!-- 로비 하단 시작 바 -->
+      <!-- 로비 하단 얇은 시작 바 -->
       <div id="lobby-bar">
-        <button id="start-btn">라운드 시작</button>
+        <button id="start-btn">룰렛 돌리기</button>
         <div id="lobby-hint"></div>
       </div>
     </div>
 
     <p id="control-hint">
-      방향키(↑↓←→) 또는 WASD로 이동 (로비·미니게임 단계에서만 이동 가능)
+      방향키(↑↓←→) / WASD: 이동 · <b>Space</b>: 점프 · 절벽 밖으로 떨어지면 용암 물보라 후 중앙 리스폰!
     </p>
   </div>
 
 <script>
   const ROOM_PREFIX = 'lol-game-room-';
 
-  // ===== 미니게임 목록 (이름 · 이미지 파일명 · 설명만 수정하면 자동 반영) =====
+  // ===== 미니게임 목록 (추후 gameKey로 각 파일과 자동 연결) =====
   const MINIGAMES = [
     {
       id: 'item1',
-      name: '항목 1',
+      gameKey: 'hexagonHeat',
+      name: '항목 1 (Hexagon Heat)',
       badge: '1',
       image: 'game1.png',
       fallbackBg: 'linear-gradient(135deg, #38bdf8, #2563eb)',
-      description: '여기에 항목 1의 게임 설명을 입력하세요. (예: 제한 시간 안에 정답 색 발판 위로 이동하세요!)'
+      description: '사선 2.5D 육각 섬 위를 자유롭게 걷고 Space로 점프해 보세요! (다음 단계에서 색깔 발판 가라앉기 규칙이 추가됩니다)'
     },
     {
       id: 'item2',
+      gameKey: 'meteorDodge',
       name: '항목 2',
       badge: '2',
       image: 'game2.png',
@@ -596,6 +656,7 @@
     },
     {
       id: 'item3',
+      gameKey: 'bombBall',
       name: '항목 3',
       badge: '3',
       image: 'game3.png',
@@ -604,29 +665,28 @@
     }
   ];
 
-  // 룰렛 규격 및 속도 설정
+  // ===== 룰렛 규격 및 속도 설정 =====
   const ROULETTE_VIEWPORT_WIDTH = 660;
   const ROULETTE_CARD_WIDTH = 124;
   const ROULETTE_CARD_GAP = 14;
-  const ROULETTE_STEP = ROULETTE_CARD_WIDTH + ROULETTE_CARD_GAP; // 138px
-  const ROULETTE_START_INDEX = 4;   // 시작 시 왼쪽에 4장 여유 확보
-  const ROULETTE_SPIN_MS = 4200;    // 회전 시간 4.2초 (가속 + 감속)
-  const ROULETTE_ACCEL_RATIO = 0.40; // 전체의 40%(1.68초)까지 가속, 나머지 60%(2.52초) 감속
-  const ROULETTE_CURVE_POWER = 1.8;  // 가속/감속 곡선 강도
+  const ROULETTE_STEP = ROULETTE_CARD_WIDTH + ROULETTE_CARD_GAP;
+  const ROULETTE_START_INDEX = 4;
+  const ROULETTE_SPIN_MS = 4200;
+  const ROULETTE_ACCEL_RATIO = 0.40;
+  const ROULETTE_CURVE_POWER = 1.8;
 
   // 단계별 지속 시간 (밀리초)
   const PHASE_DURATIONS = {
-    INTRO: 7000,    // 룰렛 회전(4.2초) + 확대·설명 확인(2.8초)
-    PLAYING: 20000, // 미니게임 20초
-    RESULT: 4000    // 결과 4초
+    INTRO: 7000,
+    PLAYING: 20000,
+    RESULT: 4000
   };
 
-  // 단계별 화면 설정 (라이트 / 다크 배경색)
   const PHASE_META = {
-    LOBBY:   { label: '로비 (대기)',   bgLight: '#e2e8f0', bgDark: '#2d2d44' },
-    INTRO:   { label: '게임 추첨',     bgLight: '#ede9fe', bgDark: '#3b3054' },
-    PLAYING: { label: '미니게임 진행', bgLight: '#ccfbf1', bgDark: '#20383a' },
-    RESULT:  { label: '결과',          bgLight: '#ffe4e6', bgDark: '#402c32' }
+    LOBBY:   { label: '로비 (자유 이동)' },
+    INTRO:   { label: '게임 추첨' },
+    PLAYING: { label: '미니게임 진행' },
+    RESULT:  { label: '결과' }
   };
 
   // R6 아바타 기본 색상 설정
@@ -642,21 +702,6 @@
       currentTheme = savedTheme;
     }
   } catch (e) {}
-
-  function getPhaseBg(phase) {
-    const meta = PHASE_META[phase];
-    return currentTheme === 'dark' ? meta.bgDark : meta.bgLight;
-  }
-
-  function updateAvatarTheme() {
-    const isDark = currentTheme === 'dark';
-    if (myAvatar && myAvatar.tag) {
-      myAvatar.tag.setColor(isDark ? '#00ff88' : '#047857');
-    }
-    if (otherAvatar && otherAvatar.tag) {
-      otherAvatar.tag.setColor(isDark ? '#d7e3fc' : '#1d4ed8');
-    }
-  }
 
   function applyTheme(theme, save) {
     currentTheme = theme === 'dark' ? 'dark' : 'light';
@@ -677,10 +722,23 @@
     }
 
     updateAvatarTheme();
+    if (activeGame && phaserScene && typeof activeGame.onThemeChange === 'function') {
+      activeGame.onThemeChange(phaserScene, currentTheme);
+    }
     if (gameStarted) {
       renderGameState();
-    } else if (phaserScene) {
-      phaserScene.cameras.main.setBackgroundColor(getPhaseBg(gameState.phase));
+    }
+  }
+
+  function updateAvatarTheme() {
+    const isDark = currentTheme === 'dark';
+    if (myAvatar && myAvatar.tag) {
+      myAvatar.tag.setColor('#f8fafc');
+      myAvatar.tag.setBackgroundColor(isDark ? 'rgba(5,150,105,0.85)' : 'rgba(4,120,87,0.88)');
+    }
+    if (otherAvatar && otherAvatar.tag) {
+      otherAvatar.tag.setColor('#f8fafc');
+      otherAvatar.tag.setBackgroundColor(isDark ? 'rgba(59,130,246,0.85)' : 'rgba(29,78,216,0.88)');
     }
   }
 
@@ -690,7 +748,20 @@
     el.className = 'state-' + kind;
   }
 
-  // ===== 룰렛 이미지 사전 확인 (1회만 확인해 불필요한 중복 요청 방지) =====
+  function setHudText(text) {
+    const el = document.getElementById('tile-hud');
+    if (!text) {
+      el.style.display = 'none';
+      el.innerText = '';
+      return;
+    }
+    el.style.display = 'block';
+    if (el.innerText !== text) {
+      el.innerText = text;
+    }
+  }
+
+  // ===== 룰렛 이미지 사전 확인 =====
   const rouletteLoadedImages = {};
 
   function preloadRouletteImages() {
@@ -712,14 +783,13 @@
   }
 
   // ===== 룰렛 상태 및 애니메이션 =====
-  let rouletteSpinId = 0;        // 방장 전용 증가 번호
-  let activeRouletteSpinId = -1; // 현재 화면에서 재생한 spinId
+  let rouletteSpinId = 0;
+  let activeRouletteSpinId = -1;
   let rouletteRafId = null;
   let rouletteCards = [];
   let rouletteLastPassIdx = -1;
   let rouletteRevealed = false;
 
-  // 가속 -> 감속 진행도 함수 (0..1 -> 0..1, 속도 연속)
   function rouletteEase(u) {
     const t = Math.min(1, Math.max(0, u));
     const a = ROULETTE_ACCEL_RATIO;
@@ -878,7 +948,7 @@
     rouletteRafId = requestAnimationFrame(step);
   }
 
-  // 색상 밝기 조절 (앞뒤 원근감·측면 안쪽 팔다리 음영용)
+  // ===== 공통 색상 유틸 =====
   function shadeColor(hex, factor) {
     const r = Math.min(255, Math.max(0, Math.round(((hex >> 16) & 255) * factor)));
     const g = Math.min(255, Math.max(0, Math.round(((hex >> 8) & 255) * factor)));
@@ -917,26 +987,18 @@
     return hslToHexInt(h, 0.78, 0.58);
   }
 
-  // 네트워크 상태
+  // ===== 네트워크 / 게임 모듈 상태 =====
   let peer = null;
   let conn = null;
   let isHost = false;
+  let isSoloMode = false;
   let isPeerConnected = false;
   let roomCode = '';
+  let activeGame = null;
 
-  // 아바타 색상 및 방향 상태
   let myShirtColor = randomShirtColor();
   let otherShirtColor = 0x95a5a6;
   let smileLoaded = false;
-
-  let myDir = 'down';
-  let lastSentDir = 'down';
-  let lastSentMoving = false;
-  let otherDir = 'down';
-  let otherIsMoving = false;
-  let otherTargetX = 520;
-  let otherTargetY = 240;
-  let otherLastPacketTime = 0;
 
   // 게임 루프 상태
   let gameState = {
@@ -952,16 +1014,15 @@
   let phaseEndTime = 0;
   let hostLoopTimer = null;
 
-  // Phaser 변수
+  // Phaser 공용 변수
+  let phaserGame = null;
   let gameStarted = false;
   let phaserScene = null;
   let myAvatar = null;
   let otherAvatar = null;
-  let myPlayer = null;
-  let otherPlayer = null;
   let cursors = null;
   let wasd = null;
-  let lastSendTime = 0;
+  let spaceKey = null;
 
   function makeCode() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -987,23 +1048,64 @@
     }
   }
 
-  // 1) 방 만들기 (방장)
-  function createRoom() {
-    if (typeof Peer === 'undefined') {
+  function ensureDependencies(needPeer) {
+    if (needPeer && typeof Peer === 'undefined') {
       setStatus('PeerJS를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
-      return;
+      return false;
     }
     if (typeof Phaser === 'undefined') {
       setStatus('Phaser 엔진을 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
-      return;
+      return false;
     }
+    if (!window.Games || !window.Games.hexagonHeat) {
+      setStatus('games/hexagon-heat.js를 불러오지 못했습니다. 폴더명·파일명(소문자)을 확인하세요.');
+      return false;
+    }
+    return true;
+  }
+
+  // 0) 혼자 맵 테스트 (PeerJS 불필요)
+  function startSoloTest() {
+    if (!ensureDependencies(false)) return;
+    resetPeer();
+    stopRoulette();
+    if (hostLoopTimer) clearInterval(hostLoopTimer);
+
+    isSoloMode = true;
+    isHost = true;
+    isPeerConnected = false;
+    roomCode = 'SOLO';
+    rouletteSpinId = 0;
+    myShirtColor = randomShirtColor();
+    activeGame = window.Games.hexagonHeat;
+    gameState = {
+      phase: 'LOBBY',
+      remaining: 0,
+      round: 0,
+      minigameIndex: 0,
+      minigameName: MINIGAMES[0].name,
+      spinId: 0,
+      targetCardIndex: ROULETTE_START_INDEX + 24
+    };
+
+    enterGameScreen();
+    setConnState('오프라인 연습 중', 'ok');
+    startHostLoopTimer();
+  }
+
+  // 1) 방 만들기 (방장)
+  function createRoom() {
+    if (!ensureDependencies(true)) return;
 
     resetPeer();
     stopRoulette();
+    isSoloMode = false;
     rouletteSpinId = 0;
     isHost = true;
+    isPeerConnected = false;
     roomCode = makeCode();
     myShirtColor = randomShirtColor();
+    activeGame = window.Games.hexagonHeat;
     setStatus('방을 만드는 중...');
 
     peer = new Peer(ROOM_PREFIX + roomCode);
@@ -1027,14 +1129,7 @@
 
   // 2) 방 입장하기 (참가자)
   function joinRoom() {
-    if (typeof Peer === 'undefined') {
-      setStatus('PeerJS를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
-      return;
-    }
-    if (typeof Phaser === 'undefined') {
-      setStatus('Phaser 엔진을 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
-      return;
-    }
+    if (!ensureDependencies(true)) return;
 
     const input = document.getElementById('codeInput').value.trim().toUpperCase();
     if (!input) {
@@ -1044,10 +1139,13 @@
 
     resetPeer();
     stopRoulette();
+    isSoloMode = false;
     rouletteSpinId = 0;
     isHost = false;
+    isPeerConnected = false;
     roomCode = input;
     myShirtColor = randomShirtColor();
+    activeGame = window.Games.hexagonHeat;
     setStatus(roomCode + ' 방에 연결 중...');
 
     peer = new Peer();
@@ -1062,19 +1160,49 @@
     });
   }
 
+  function leaveGame() {
+    resetPeer();
+    stopRoulette();
+    if (hostLoopTimer) {
+      clearInterval(hostLoopTimer);
+      hostLoopTimer = null;
+    }
+    if (activeGame && phaserScene && typeof activeGame.destroy === 'function') {
+      activeGame.destroy(phaserScene);
+    }
+    if (phaserGame) {
+      phaserGame.destroy(true);
+      phaserGame = null;
+    }
+    activeGame = null;
+    phaserScene = null;
+    myAvatar = null;
+    otherAvatar = null;
+    gameStarted = false;
+    isPeerConnected = false;
+    isSoloMode = false;
+    setHudText('');
+    setStatus('');
+
+    document.getElementById('game-container').style.display = 'none';
+    document.getElementById('lobby').style.display = 'block';
+  }
+
   // 3) P2P 연결 이벤트
   function setupConnection() {
     const onOpen = () => {
       isPeerConnected = true;
       enterGameScreen();
       setConnState('🟢 상대방 연결됨!', 'ok');
-      if (otherPlayer) otherPlayer.setVisible(true);
+      if (otherAvatar) otherAvatar.container.setVisible(true);
 
       if (isHost) {
         sendState();
       }
       sendMyAvatar();
-      sendMyPosition(false);
+      if (activeGame && typeof activeGame.sendCurrentPosition === 'function') {
+        activeGame.sendCurrentPosition();
+      }
     };
 
     if (conn.open) onOpen();
@@ -1082,11 +1210,9 @@
 
     conn.on('data', (data) => {
       if (data.type === 'move') {
-        otherTargetX = data.x;
-        otherTargetY = data.y;
-        otherDir = data.dir || 'down';
-        otherIsMoving = !!data.moving;
-        otherLastPacketTime = performance.now();
+        if (activeGame && typeof activeGame.onRemoteMove === 'function') {
+          activeGame.onRemoteMove(data);
+        }
       } else if (data.type === 'avatar') {
         otherShirtColor = data.shirtColor;
         if (otherAvatar) {
@@ -1099,8 +1225,10 @@
 
     conn.on('close', () => {
       isPeerConnected = false;
-      otherIsMoving = false;
-      if (otherPlayer) otherPlayer.setVisible(false);
+      if (activeGame && typeof activeGame.onRemoteDisconnect === 'function') {
+        activeGame.onRemoteDisconnect();
+      }
+      if (otherAvatar) otherAvatar.container.setVisible(false);
       setConnState(
         isHost ? '🔴 참가자가 나갔습니다.' : '🔴 방장 연결이 끊어졌습니다.',
         'err'
@@ -1115,6 +1243,14 @@
     });
   }
 
+  function sendMovePacket(payload) {
+    if (!conn || !conn.open) return;
+    conn.send({
+      type: 'move',
+      ...payload
+    });
+  }
+
   function sendMyAvatar() {
     if (!conn || !conn.open) return;
     conn.send({
@@ -1124,7 +1260,7 @@
   }
 
   function sendState() {
-    if (!isHost || !conn || !conn.open) return;
+    if (!isHost || isSoloMode || !conn || !conn.open) return;
     conn.send({
       type: 'state',
       phase: gameState.phase,
@@ -1138,6 +1274,12 @@
     });
   }
 
+  function resetMyPosition(withBlink = false) {
+    if (activeGame && typeof activeGame.resetPlayer === 'function') {
+      activeGame.resetPlayer(withBlink);
+    }
+  }
+
   function applyIncomingState(data) {
     const prevPhase = gameState.phase;
     gameState.phase = data.phase;
@@ -1149,9 +1291,8 @@
     gameState.targetCardIndex = data.targetCardIndex || (ROULETTE_START_INDEX + 24);
 
     if (prevPhase !== gameState.phase && (gameState.phase === 'INTRO' || gameState.phase === 'LOBBY')) {
-      resetMyPosition();
+      resetMyPosition(false);
     }
-
     if (gameState.phase !== 'INTRO') {
       stopRoulette();
     }
@@ -1176,7 +1317,7 @@
     phaseEndTime = durationMs > 0 ? phaseStartTime + durationMs : 0;
 
     if (nextPhase === 'INTRO' || nextPhase === 'LOBBY') {
-      resetMyPosition();
+      resetMyPosition(false);
     }
     if (nextPhase !== 'INTRO') {
       stopRoulette();
@@ -1203,7 +1344,6 @@
     const pickedGame = MINIGAMES[pickedIdx];
     rouletteSpinId += 1;
 
-    // 24~26칸(약 8바퀴 이상) 회전 후 pickedIdx 카드에 정확히 정지
     const baseTarget = ROULETTE_START_INDEX + 24;
     const offset = (pickedIdx - (baseTarget % MINIGAMES.length) + MINIGAMES.length) % MINIGAMES.length;
 
@@ -1246,10 +1386,6 @@
     document.getElementById('timer-label').innerText =
       gameState.phase === 'LOBBY' ? '남은 시간: -' : `남은 시간: ${gameState.remaining}초`;
 
-    if (phaserScene) {
-      phaserScene.cameras.main.setBackgroundColor(getPhaseBg(gameState.phase));
-    }
-
     const overlay = document.getElementById('center-overlay');
     const title = document.getElementById('overlay-title');
     const sub = document.getElementById('overlay-sub');
@@ -1268,8 +1404,8 @@
       lobbyBar.style.display = 'flex';
       startBtn.style.display = isHost ? 'block' : 'none';
       lobbyHint.innerText = isHost
-        ? '버튼을 누르면 룰렛이 돌아가고 [항목 1 · 항목 2 · 항목 3] 중 하나가 뽑힙니다.'
-        : '방장이 다음 라운드를 시작하길 기다리는 중...';
+        ? '이동·점프·추락을 자유롭게 테스트하세요!'
+        : '자유 이동 중 · 방장이 라운드를 시작하길 대기 중';
     } else if (gameState.phase === 'INTRO') {
       lobbyBar.style.display = 'none';
       overlay.classList.add('intro-mode');
@@ -1304,39 +1440,15 @@
     document.getElementById('lobby').style.display = 'none';
     document.getElementById('game-container').style.display = 'block';
     document.getElementById('room-code-display').innerText = roomCode;
-    document.getElementById('role-label').innerText = isHost ? '방장' : '참가자';
+    document.getElementById('role-label').innerText = isSoloMode
+      ? '혼자 테스트'
+      : (isHost ? '방장' : '참가자');
 
     renderGameState();
     startPhaser();
   }
 
-  function getMySpawn() {
-    return isHost ? { x: 200, y: 240 } : { x: 520, y: 240 };
-  }
-
-  function sendMyPosition(movingFlag) {
-    if (!myPlayer || !conn || !conn.open) return;
-    lastSentDir = myDir;
-    lastSentMoving = !!movingFlag;
-    conn.send({
-      type: 'move',
-      x: Math.round(myPlayer.x),
-      y: Math.round(myPlayer.y),
-      dir: myDir,
-      moving: lastSentMoving
-    });
-  }
-
-  function resetMyPosition() {
-    if (!myPlayer || !myAvatar) return;
-    const spawn = getMySpawn();
-    myPlayer.setPosition(spawn.x, spawn.y);
-    myPlayer.body.setVelocity(0, 0);
-    myDir = 'down';
-    setAvatarDirection(myAvatar, 'down', false);
-    sendMyPosition(false);
-  }
-
+  // ===== R6 4방향 공용 아바타 =====
   function setAvatarShirtColor(avatar, color) {
     avatar.shirtColor = color;
     setRectColor(avatar.torsoFront, color);
@@ -1344,9 +1456,8 @@
     setRectColor(avatar.collar, shadeColor(color, 0.72));
   }
 
-  // R6 4방향 아바타 생성 함수 (피벗 관절 구조)
-  function createR6Avatar(scene, x, y, shirtColor, labelText, labelColor) {
-    const shadow = scene.add.ellipse(0, 33, 36, 10, 0x000000, currentTheme === 'dark' ? 0.32 : 0.22);
+  function createR6Avatar(scene, shirtColor, labelText, tagBg) {
+    const shadow = scene.add.ellipse(0, 33, 34, 11, 0x000000, 0.30);
 
     const leftLeg = scene.add.rectangle(0, 12, 13, 24, PANTS_COLOR).setStrokeStyle(1.5, OUTLINE_COLOR);
     const leftLegPivot = scene.add.container(-6.5, 10, [leftLeg]);
@@ -1404,21 +1515,21 @@
       torsoFront, torsoSide, collar,
       head, headShade
     ];
-    if (smileImg) {
-      bodyChildren.push(smileImg);
-    } else {
-      bodyChildren.push(frontFace, sideFace);
-    }
+    if (smileImg) bodyChildren.push(smileImg);
+    else bodyChildren.push(frontFace, sideFace);
+
     const bodyGroup = scene.add.container(0, 0, bodyChildren);
 
-    const tag = scene.add.text(0, -47, labelText, {
-      fontSize: '12px',
-      color: labelColor,
+    const tag = scene.add.text(0, -49, labelText, {
+      fontSize: '11px',
+      color: '#f8fafc',
+      backgroundColor: tagBg,
+      padding: { left: 5, right: 5, top: 2, bottom: 2 },
       fontFamily: 'Malgun Gothic, sans-serif',
       fontStyle: 'bold'
     }).setOrigin(0.5);
 
-    const container = scene.add.container(x, y, [shadow, bodyGroup, tag]);
+    const container = scene.add.container(0, 0, [shadow, bodyGroup, tag]);
     container.setSize(50, 68);
 
     const avatar = {
@@ -1480,9 +1591,8 @@
       avatar.collar.setVisible(true);
       avatar.headShade.setVisible(true);
 
-      if (avatar.smileImg) {
-        avatar.smileImg.setVisible(false);
-      } else {
+      if (avatar.smileImg) avatar.smileImg.setVisible(false);
+      else {
         avatar.frontFace.setVisible(false);
         avatar.sideFace.setVisible(false);
       }
@@ -1521,15 +1631,43 @@
     }
   }
 
-  function animateR6(avatar, dir, isMoving, time, dt) {
+  function animateR6(avatar, dir, isMoving, wz, isFalling, time, dt) {
     if (!avatar) return;
     setAvatarDirection(avatar, dir, true);
 
-    const targetBlend = isMoving ? 1 : 0;
+    const g = avatar.bodyGroup;
+    const isAir = wz > 0.5 && !isFalling;
+
+    if (isFalling) {
+      const wobble = Math.sin(time * 0.025);
+      const fallScale = Math.max(0.35, 1 + wz / 240);
+      const sign = dir === 'left' ? -1 : 1;
+
+      g.y = -wz;
+      g.scaleX = sign * fallScale;
+      g.scaleY = fallScale;
+      g.rotation = wobble * 0.28;
+      avatar.tag.setVisible(false);
+
+      avatar.leftLegPivot.setPosition(dir === 'left' || dir === 'right' ? 0 : -6.5, 10);
+      avatar.rightLegPivot.setPosition(dir === 'left' || dir === 'right' ? 0 : 6.5, 10);
+      avatar.leftLegPivot.rotation = 0.22 * wobble;
+      avatar.rightLegPivot.rotation = -0.22 * wobble;
+
+      avatar.leftArmPivot.setPosition(dir === 'left' || dir === 'right' ? 0 : -19, -12);
+      avatar.rightArmPivot.setPosition(dir === 'left' || dir === 'right' ? 0 : 19, -12);
+      avatar.leftArmPivot.rotation = -2.6 + wobble * 0.25;
+      avatar.rightArmPivot.rotation = 2.6 - wobble * 0.25;
+      return;
+    }
+
+    avatar.tag.setVisible(true);
+
+    const targetBlend = isMoving && !isAir ? 1 : 0;
     avatar.walkBlend += (targetBlend - avatar.walkBlend) * Math.min(1, dt * 11);
 
     if (avatar.walkBlend > 0.015) {
-      avatar.walkPhase = (avatar.walkPhase + dt * (9.5 + avatar.walkBlend * 2.5)) % (Math.PI * 2);
+      avatar.walkPhase = (avatar.walkPhase + dt * (10 + avatar.walkBlend * 2.5)) % (Math.PI * 2);
     } else if (!isMoving) {
       avatar.walkPhase = 0;
       avatar.walkBlend = 0;
@@ -1541,19 +1679,60 @@
     const breath = Math.sin(time * 0.0032);
     const s = Math.sin(avatar.walkPhase) * avatar.walkBlend;
 
-    const walkBounce = (-Math.abs(Math.cos(avatar.walkPhase)) * 3.2 + 0.6) * avatar.walkBlend;
-    const idleBob = breath * 1.1 * idleFactor;
-    const g = avatar.bodyGroup;
-    g.y = walkBounce + idleBob;
-
-    const shadowScale = 1 + g.y * 0.035;
-    avatar.shadow.setScale(shadowScale, 1 - (1 - shadowScale) * 0.4);
-    avatar.shadow.setAlpha((currentTheme === 'dark' ? 0.32 : 0.22) + g.y * 0.015);
+    const walkBounce = (-Math.abs(Math.cos(avatar.walkPhase)) * 3.0 + 0.5) * avatar.walkBlend;
+    const idleBob = breath * 1.0 * idleFactor;
+    g.y = -wz + walkBounce + idleBob;
+    avatar.tag.y = -49 - wz + idleBob * 0.5;
 
     const isSide = dir === 'right' || dir === 'left';
     const sign = dir === 'left' ? -1 : 1;
     g.scaleX = sign * (1 - avatar.turnPop * 0.07);
     g.scaleY = 1 + avatar.turnPop * 0.04;
+
+    if (isAir) {
+      if (isSide) {
+        avatar.leftLegPivot.setPosition(0, 10);
+        avatar.rightLegPivot.setPosition(0, 10);
+        avatar.leftLegPivot.scaleY = 0.94;
+        avatar.rightLegPivot.scaleY = 0.94;
+        avatar.leftLegPivot.rotation = 0.42;
+        avatar.rightLegPivot.rotation = -0.52;
+
+        avatar.leftArmPivot.setPosition(0, -12);
+        avatar.rightArmPivot.setPosition(0, -12);
+        avatar.leftArmPivot.scaleY = 1;
+        avatar.rightArmPivot.scaleY = 1;
+        avatar.leftArmPivot.rotation = -0.75;
+        avatar.rightArmPivot.rotation = -1.1;
+        g.rotation = 0.08;
+
+        setRectColor(avatar.leftLeg, shadeColor(PANTS_COLOR, 0.78));
+        setRectColor(avatar.rightLeg, PANTS_COLOR);
+        setRectColor(avatar.leftArm, shadeColor(SKIN_COLOR, 0.85));
+        setRectColor(avatar.rightArm, SKIN_COLOR);
+      } else {
+        avatar.leftLegPivot.setPosition(-6.5, 9);
+        avatar.rightLegPivot.setPosition(6.5, 7);
+        avatar.leftLegPivot.scaleY = 0.95;
+        avatar.rightLegPivot.scaleY = 0.85;
+        avatar.leftLegPivot.rotation = 0.08;
+        avatar.rightLegPivot.rotation = -0.10;
+
+        avatar.leftArmPivot.setPosition(-19, -12);
+        avatar.rightArmPivot.setPosition(19, -12);
+        avatar.leftArmPivot.scaleY = 1;
+        avatar.rightArmPivot.scaleY = 1;
+        avatar.leftArmPivot.rotation = 0.58;
+        avatar.rightArmPivot.rotation = -0.58;
+        g.rotation = 0;
+
+        setRectColor(avatar.leftLeg, PANTS_COLOR);
+        setRectColor(avatar.rightLeg, PANTS_COLOR);
+        setRectColor(avatar.leftArm, SKIN_COLOR);
+        setRectColor(avatar.rightArm, SKIN_COLOR);
+      }
+      return;
+    }
 
     if (isSide) {
       const legSwing = 0.58 * s;
@@ -1608,21 +1787,21 @@
     }
   }
 
-  // 4) Phaser 2D 실행
+  // ===== Phaser 2D 실행 (미니게임 모듈 연결 통로) =====
   function startPhaser() {
+    if (phaserGame) {
+      phaserGame.destroy(true);
+      phaserGame = null;
+    }
     const config = {
       type: Phaser.AUTO,
       width: 720,
       height: 480,
       parent: 'phaser-canvas',
-      backgroundColor: getPhaseBg(gameState.phase),
-      physics: {
-        default: 'arcade',
-        arcade: { gravity: { y: 0 } }
-      },
+      backgroundColor: currentTheme === 'dark' ? '#181825' : '#e2e8f0',
       scene: { preload, create, update }
     };
-    new Phaser.Game(config);
+    phaserGame = new Phaser.Game(config);
   }
 
   function preload() {
@@ -1635,24 +1814,11 @@
 
   function create() {
     phaserScene = this;
-    this.cameras.main.setBackgroundColor(getPhaseBg(gameState.phase));
 
-    const mySpawn = getMySpawn();
-    const otherSpawn = isHost ? { x: 520, y: 240 } : { x: 200, y: 240 };
-    otherTargetX = otherSpawn.x;
-    otherTargetY = otherSpawn.y;
-
-    const myTagColor = currentTheme === 'dark' ? '#00ff88' : '#047857';
-    const otherTagColor = currentTheme === 'dark' ? '#d7e3fc' : '#1d4ed8';
-
-    myAvatar = createR6Avatar(this, mySpawn.x, mySpawn.y, myShirtColor, '나', myTagColor);
-    myPlayer = myAvatar.container;
-    this.physics.add.existing(myPlayer);
-    myPlayer.body.setCollideWorldBounds(true);
-
-    otherAvatar = createR6Avatar(this, otherSpawn.x, otherSpawn.y, otherShirtColor, '상대', otherTagColor);
-    otherPlayer = otherAvatar.container;
-    otherPlayer.setVisible(isPeerConnected);
+    const isDark = currentTheme === 'dark';
+    myAvatar = createR6Avatar(this, myShirtColor, '나', isDark ? 'rgba(5,150,105,0.85)' : 'rgba(4,120,87,0.88)');
+    otherAvatar = createR6Avatar(this, otherShirtColor, '상대', isDark ? 'rgba(59,130,246,0.85)' : 'rgba(29,78,216,0.88)');
+    otherAvatar.container.setVisible(isPeerConnected);
 
     cursors = this.input.keyboard.createCursorKeys();
     wasd = this.input.keyboard.addKeys({
@@ -1661,76 +1827,88 @@
       left: Phaser.Input.Keyboard.KeyCodes.A,
       right: Phaser.Input.Keyboard.KeyCodes.D
     });
+    spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+
+    if (activeGame && typeof activeGame.init === 'function') {
+      activeGame.init(this, {
+        theme: currentTheme,
+        isSoloMode,
+        isHost,
+        myAvatar,
+        otherAvatar,
+        isPeerConnected: () => isPeerConnected,
+        setHudText,
+        setAvatarDirection,
+        animateAvatar: animateR6,
+        sendMove: sendMovePacket
+      });
+    }
+
+    if (isPeerConnected) {
+      sendMyAvatar();
+      if (activeGame && typeof activeGame.sendCurrentPosition === 'function') {
+        activeGame.sendCurrentPosition();
+      }
+    }
   }
 
   function update(time, delta) {
-    if (!myPlayer || !myAvatar) return;
+    if (!activeGame || typeof activeGame.update !== 'function') return;
 
     const dt = Math.min(Math.max(delta || 16.6, 1), 50) / 1000;
-    const speed = 280;
-    const canMove = gameState.phase === 'LOBBY' || gameState.phase === 'PLAYING';
-    let isMoving = false;
+    let ix = 0;
+    let iy = 0;
+    if (cursors.left.isDown || wasd.left.isDown) ix -= 1;
+    if (cursors.right.isDown || wasd.right.isDown) ix += 1;
+    if (cursors.up.isDown || wasd.up.isDown) iy -= 1;
+    if (cursors.down.isDown || wasd.down.isDown) iy += 1;
 
-    if (!canMove) {
-      myPlayer.body.setVelocity(0, 0);
-    } else {
-      let vx = 0;
-      let vy = 0;
-      if (cursors.left.isDown || wasd.left.isDown) vx -= 1;
-      if (cursors.right.isDown || wasd.right.isDown) vx += 1;
-      if (cursors.up.isDown || wasd.up.isDown) vy -= 1;
-      if (cursors.down.isDown || wasd.down.isDown) vy += 1;
+    const input = {
+      ix,
+      iy,
+      jumpPressed: Phaser.Input.Keyboard.JustDown(spaceKey),
+      canControl: gameState.phase === 'LOBBY' || gameState.phase === 'PLAYING'
+    };
 
-      if (vx !== 0 || vy !== 0) {
-        isMoving = true;
-        if (vx < 0) myDir = 'left';
-        else if (vx > 0) myDir = 'right';
-        else if (vy < 0) myDir = 'up';
-        else if (vy > 0) myDir = 'down';
-
-        myPlayer.body.setVelocity(vx, vy);
-        myPlayer.body.velocity.normalize().scale(speed);
-      } else {
-        myPlayer.body.setVelocity(0, 0);
-      }
-    }
-
-    animateR6(myAvatar, myDir, isMoving, time, dt);
-
-    if (otherPlayer && otherAvatar && isPeerConnected) {
-      const dx = otherTargetX - otherPlayer.x;
-      const dy = otherTargetY - otherPlayer.y;
-      const dist = Math.hypot(dx, dy);
-
-      if (dist > 180) {
-        otherPlayer.setPosition(otherTargetX, otherTargetY);
-      } else {
-        const smooth = 1 - Math.exp(-16 * dt);
-        otherPlayer.x += dx * smooth;
-        otherPlayer.y += dy * smooth;
-      }
-
-      const remoteMoving = otherIsMoving && (performance.now() - otherLastPacketTime < 600);
-      animateR6(otherAvatar, otherDir, remoteMoving, time, dt);
-    }
-
-    const stateChanged = myDir !== lastSentDir || isMoving !== lastSentMoving;
-    if (conn && conn.open && (stateChanged || (isMoving && time - lastSendTime > 50))) {
-      lastSendTime = time;
-      sendMyPosition(isMoving);
-    }
+    activeGame.update(this, time, dt, input);
   }
 
-  // UI 이벤트 연결
-  document.getElementById('create-room-btn').addEventListener('click', createRoom);
-  document.getElementById('join-room-btn').addEventListener('click', joinRoom);
-  document.getElementById('start-btn').addEventListener('click', startRound);
+  // ===== 브라우저 기본 스크롤 방지 =====
+  window.addEventListener('keydown', (e) => {
+    if (!gameStarted) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  // ===== UI 이벤트 연결 =====
+  document.getElementById('solo-test-btn').addEventListener('click', (e) => {
+    e.target.blur();
+    startSoloTest();
+  });
+  document.getElementById('create-room-btn').addEventListener('click', (e) => {
+    e.target.blur();
+    createRoom();
+  });
+  document.getElementById('join-room-btn').addEventListener('click', (e) => {
+    e.target.blur();
+    joinRoom();
+  });
+  document.getElementById('leave-btn').addEventListener('click', (e) => {
+    e.target.blur();
+    leaveGame();
+  });
+  document.getElementById('start-btn').addEventListener('click', (e) => {
+    e.target.blur();
+    startRound();
+  });
   document.getElementById('theme-toggle').addEventListener('change', (e) => {
     applyTheme(e.target.checked ? 'dark' : 'light', true);
     e.target.blur();
   });
 
-  // 초기화: 저장된 테마 적용 (기본값 라이트) + 룰렛 이미지 확인
+  // 초기화
   applyTheme(currentTheme, false);
   preloadRouletteImages();
 </script>
