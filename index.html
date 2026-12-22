@@ -2,7 +2,7 @@
 <html lang="ko" data-theme="light">
 <head>
   <meta charset="UTF-8">
-  <title>2D 에픽 미니게임즈 - 모듈 구조</title>
+  <title>2D 에픽 미니게임즈 - 기본 로비 &amp; 모듈 구조</title>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="games/hexagon-heat.js"></script>
@@ -626,15 +626,13 @@
       </div>
     </div>
 
-    <p id="control-hint">
-      방향키(↑↓←→) / WASD: 이동 · <b>Space</b>: 점프 · 절벽 밖으로 떨어지면 용암 물보라 후 중앙 리스폰!
-    </p>
+    <p id="control-hint">방향키(↑↓←→) / WASD: 로비에서 자유롭게 이동하세요.</p>
   </div>
 
 <script>
   const ROOM_PREFIX = 'lol-game-room-';
 
-  // ===== 미니게임 목록 (추후 gameKey로 각 파일과 자동 연결) =====
+  // ===== 미니게임 목록 (gameKey로 games/*.js 모듈과 자동 연결) =====
   const MINIGAMES = [
     {
       id: 'item1',
@@ -690,9 +688,259 @@
   };
 
   // R6 아바타 기본 색상 설정
-  const SKIN_COLOR = 0xffcca0;    // 살구색 피부
-  const PANTS_COLOR = 0x3e6fa8;   // 미디엄 데님 블루 (청바지)
-  const OUTLINE_COLOR = 0x151520; // 외곽선
+  const SKIN_COLOR = 0xffcca0;
+  const PANTS_COLOR = 0x3e6fa8;
+  const OUTLINE_COLOR = 0x151520;
+
+  // ===== 기본 로비 모듈 (방 만들기 / 입장 시 기본으로 로드됨) =====
+  const lobbyGame = (function () {
+    const MOVE_SPEED = 220;
+    const BOUND_LEFT = 38;
+    const BOUND_RIGHT = 682;
+    const BOUND_TOP = 96;   // 머리 위 이름표 잘림 방지
+    const BOUND_BOTTOM = 420; // 하단 로비 바 위로 유지
+
+    let context = null;
+    let currentTheme = 'light';
+    let lobbyGfx = null;
+    let lobbyLabel = null;
+
+    let myX = 360;
+    let myY = 245;
+    let myDir = 'down';
+
+    let otherX = 430;
+    let otherY = 245;
+    let otherTargetX = 430;
+    let otherTargetY = 245;
+    let otherDir = 'down';
+    let otherIsMoving = false;
+    let otherLastPacketTime = 0;
+
+    let lastSendTime = -Infinity;
+    let lastSentDir = 'down';
+    let lastSentMoving = false;
+
+    function getMySpawn() {
+      if (!context || !context.isPeerConnected()) return { x: 360, y: 245 };
+      return context.isHost ? { x: 290, y: 245 } : { x: 430, y: 245 };
+    }
+
+    function getOtherSpawn() {
+      if (!context) return { x: 430, y: 245 };
+      return context.isHost ? { x: 430, y: 245 } : { x: 290, y: 245 };
+    }
+
+    function drawLobbyRoom(scene) {
+      if (!scene) return;
+      if (!lobbyGfx) {
+        lobbyGfx = scene.add.graphics().setDepth(-1000);
+      }
+      lobbyGfx.clear();
+
+      const isDark = currentTheme === 'dark';
+      scene.cameras.main.setBackgroundColor(isDark ? '#181825' : '#e2e8f0');
+
+      const tileA = isDark ? 0x222235 : 0xf8fafc;
+      const tileB = isDark ? 0x1e1e30 : 0xedf2f7;
+      const tileSize = 40;
+
+      // 체크 무늬 바닥
+      for (let row = 0; row < 480 / tileSize; row++) {
+        for (let col = 0; col < 720 / tileSize; col++) {
+          lobbyGfx.fillStyle((row + col) % 2 === 0 ? tileA : tileB, 1);
+          lobbyGfx.fillRect(col * tileSize, row * tileSize, tileSize, tileSize);
+        }
+      }
+
+      // 중앙 장식 원
+      lobbyGfx.fillStyle(isDark ? 0x2c2c44 : 0xe2e8f0, 0.72);
+      lobbyGfx.fillCircle(360, 240, 82);
+      lobbyGfx.lineStyle(3, isDark ? 0x434366 : 0xcbd5e1, 1);
+      lobbyGfx.strokeCircle(360, 240, 82);
+
+      // 외곽 테두리
+      lobbyGfx.lineStyle(4, isDark ? 0x3c3c5c : 0xcbd5e1, 1);
+      lobbyGfx.strokeRect(2, 2, 716, 476);
+
+      if (!lobbyLabel) {
+        lobbyLabel = scene.add.text(360, 240, 'LOBBY', {
+          fontSize: '20px',
+          fontFamily: 'Malgun Gothic, sans-serif',
+          fontStyle: 'bold',
+          color: isDark ? '#64748b' : '#94a3b8'
+        }).setOrigin(0.5).setDepth(-900);
+      } else {
+        lobbyLabel.setColor(isDark ? '#64748b' : '#94a3b8');
+      }
+    }
+
+    function resetAvatarVisual(avatar) {
+      if (!avatar) return;
+      avatar.container.setAlpha(1);
+      avatar.bodyGroup.setPosition(0, 0);
+      avatar.bodyGroup.setScale(1, 1);
+      avatar.bodyGroup.setRotation(0);
+      avatar.tag.setVisible(true);
+      avatar.tag.setY(-49);
+      avatar.shadow.setVisible(true);
+      avatar.shadow.setScale(1, 1);
+      avatar.shadow.setAlpha(currentTheme === 'dark' ? 0.32 : 0.22);
+      avatar.dir = null;
+      avatar.walkPhase = 0;
+      avatar.walkBlend = 0;
+      avatar.turnPop = 0;
+      if (context && typeof context.setAvatarDirection === 'function') {
+        context.setAvatarDirection(avatar, 'down', false);
+      }
+    }
+
+    function placeAvatar(avatar, x, y) {
+      if (!avatar) return;
+      avatar.container.setPosition(x, y - 33);
+      avatar.container.setDepth(y);
+    }
+
+    function sendMyPosition(movingFlag) {
+      if (!context || !context.isPeerConnected() || typeof context.sendMove !== 'function') return;
+      lastSentDir = myDir;
+      lastSentMoving = !!movingFlag;
+      context.sendMove({
+        x: Math.round(myX * 10) / 10,
+        y: Math.round(myY * 10) / 10,
+        dir: myDir,
+        moving: lastSentMoving
+      });
+    }
+
+    function resetPlayer() {
+      const spawn = getMySpawn();
+      myX = spawn.x;
+      myY = spawn.y;
+      myDir = 'down';
+      if (context && context.myAvatar) {
+        resetAvatarVisual(context.myAvatar);
+        placeAvatar(context.myAvatar, myX, myY);
+      }
+      sendMyPosition(false);
+    }
+
+    function init(scene, ctx) {
+      context = ctx;
+      currentTheme = ctx.theme === 'dark' ? 'dark' : 'light';
+      lastSendTime = -Infinity;
+      lastSentDir = 'down';
+      lastSentMoving = false;
+      otherIsMoving = false;
+      otherLastPacketTime = 0;
+
+      if (typeof ctx.setHudText === 'function') {
+        ctx.setHudText('');
+      }
+      drawLobbyRoom(scene);
+
+      const otherSpawn = getOtherSpawn();
+      otherX = otherTargetX = otherSpawn.x;
+      otherY = otherTargetY = otherSpawn.y;
+      otherDir = 'down';
+
+      resetPlayer();
+
+      if (ctx.otherAvatar) {
+        resetAvatarVisual(ctx.otherAvatar);
+        placeAvatar(ctx.otherAvatar, otherX, otherY);
+      }
+    }
+
+    function update(scene, time, dt, input) {
+      if (!context || !context.myAvatar) return;
+
+      let isMoving = false;
+      if (input.canControl) {
+        const ix = input.ix || 0;
+        const iy = input.iy || 0;
+        if (ix !== 0 || iy !== 0) {
+          isMoving = true;
+          const len = Math.hypot(ix, iy);
+          myX = Math.max(BOUND_LEFT, Math.min(BOUND_RIGHT, myX + (ix / len) * MOVE_SPEED * dt));
+          myY = Math.max(BOUND_TOP, Math.min(BOUND_BOTTOM, myY + (iy / len) * MOVE_SPEED * dt));
+
+          if (ix < 0) myDir = 'left';
+          else if (ix > 0) myDir = 'right';
+          else if (iy < 0) myDir = 'up';
+          else if (iy > 0) myDir = 'down';
+        }
+      }
+
+      placeAvatar(context.myAvatar, myX, myY);
+      context.animateAvatar(context.myAvatar, myDir, isMoving, 0, false, time, dt);
+
+      if (context.otherAvatar && context.isPeerConnected()) {
+        const dist = Math.hypot(otherTargetX - otherX, otherTargetY - otherY);
+        if (dist > 180) {
+          otherX = otherTargetX;
+          otherY = otherTargetY;
+        } else {
+          const smooth = 1 - Math.exp(-16 * dt);
+          otherX += (otherTargetX - otherX) * smooth;
+          otherY += (otherTargetY - otherY) * smooth;
+        }
+        const remoteMoving = otherIsMoving && (performance.now() - otherLastPacketTime < 600);
+        placeAvatar(context.otherAvatar, otherX, otherY);
+        context.animateAvatar(context.otherAvatar, otherDir, remoteMoving, 0, false, time, dt);
+      }
+
+      const stateChanged = myDir !== lastSentDir || isMoving !== lastSentMoving;
+      if (context.isPeerConnected() && (stateChanged || (isMoving && time - lastSendTime > 50))) {
+        lastSendTime = time;
+        sendMyPosition(isMoving);
+      }
+    }
+
+    function onThemeChange(scene, theme) {
+      currentTheme = theme === 'dark' ? 'dark' : 'light';
+      drawLobbyRoom(scene);
+      if (context && context.myAvatar) {
+        context.myAvatar.shadow.setAlpha(currentTheme === 'dark' ? 0.32 : 0.22);
+      }
+      if (context && context.otherAvatar) {
+        context.otherAvatar.shadow.setAlpha(currentTheme === 'dark' ? 0.32 : 0.22);
+      }
+    }
+
+    function destroy() {
+      if (lobbyGfx && lobbyGfx.scene) lobbyGfx.destroy();
+      lobbyGfx = null;
+      if (lobbyLabel && lobbyLabel.scene) lobbyLabel.destroy();
+      lobbyLabel = null;
+      context = null;
+    }
+
+    function onRemoteMove(data) {
+      if (typeof data.x === 'number') otherTargetX = data.x;
+      if (typeof data.y === 'number') otherTargetY = data.y;
+      otherDir = data.dir || 'down';
+      otherIsMoving = !!data.moving;
+      otherLastPacketTime = performance.now();
+    }
+
+    function onRemoteDisconnect() {
+      otherIsMoving = false;
+    }
+
+    return {
+      id: 'lobby',
+      title: '기본 로비',
+      init,
+      update,
+      onThemeChange,
+      destroy,
+      resetPlayer,
+      sendCurrentPosition: () => sendMyPosition(false),
+      onRemoteMove,
+      onRemoteDisconnect
+    };
+  })();
 
   // 테마 상태 (기본값: 라이트 모드)
   let currentTheme = 'light';
@@ -758,6 +1006,16 @@
     el.style.display = 'block';
     if (el.innerText !== text) {
       el.innerText = text;
+    }
+  }
+
+  function updateControlHint() {
+    const el = document.getElementById('control-hint');
+    if (!el) return;
+    if (activeGame && activeGame.id === 'hexagon-heat') {
+      el.innerHTML = '방향키(↑↓←→) / WASD: 이동 · <b>Space</b>: 점프 · 절벽 밖으로 떨어지면 용암 물보라 후 중앙 리스폰!';
+    } else {
+      el.innerText = '방향키(↑↓←→) / WASD: 로비에서 자유롭게 이동하세요.';
     }
   }
 
@@ -991,10 +1249,10 @@
   let peer = null;
   let conn = null;
   let isHost = false;
-  let isSoloMode = false;
+  let isSoloHexTest = false;
   let isPeerConnected = false;
   let roomCode = '';
-  let activeGame = null;
+  let activeGame = lobbyGame;
 
   let myShirtColor = randomShirtColor();
   let otherShirtColor = 0x95a5a6;
@@ -1023,6 +1281,68 @@
   let cursors = null;
   let wasd = null;
   let spaceKey = null;
+
+  function makeGameContext() {
+    return {
+      theme: currentTheme,
+      isSoloMode: isSoloHexTest,
+      isHost,
+      myAvatar,
+      otherAvatar,
+      isPeerConnected: () => isPeerConnected,
+      setHudText,
+      setAvatarDirection,
+      animateAvatar: animateR6,
+      sendMove: sendMovePacket
+    };
+  }
+
+  function getGameModuleForPhase(phase, minigameIndex) {
+    if (isSoloHexTest) return window.Games.hexagonHeat;
+    if (phase === 'PLAYING' || phase === 'RESULT') {
+      const picked = MINIGAMES[minigameIndex];
+      if (picked && window.Games && window.Games[picked.gameKey]) {
+        return window.Games[picked.gameKey];
+      }
+      return lobbyGame;
+    }
+    return lobbyGame;
+  }
+
+  function switchGame(nextGame, forceReset = false) {
+    if (!nextGame) return;
+    if (activeGame === nextGame && !forceReset) {
+      updateControlHint();
+      return;
+    }
+
+    if (phaserScene) {
+      phaserScene.tweens.killAll();
+      if (activeGame && typeof activeGame.destroy === 'function') {
+        activeGame.destroy(phaserScene);
+      }
+    }
+
+    activeGame = nextGame;
+    setHudText('');
+    updateControlHint();
+
+    if (phaserScene && typeof activeGame.init === 'function') {
+      activeGame.init(phaserScene, makeGameContext());
+    }
+  }
+
+  function syncActiveGameForPhase() {
+    const nextGame = getGameModuleForPhase(gameState.phase, gameState.minigameIndex);
+    switchGame(nextGame, false);
+
+    if (!isSoloHexTest && gameState.phase === 'PLAYING') {
+      const picked = MINIGAMES[gameState.minigameIndex];
+      if (picked && (!window.Games || !window.Games[picked.gameKey])) {
+        setHudText(`⏳ ${picked.name}는 아직 준비 중입니다 (로비 유지)`);
+      }
+    }
+  }
 
   function makeCode() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1064,14 +1384,14 @@
     return true;
   }
 
-  // 0) 혼자 맵 테스트 (PeerJS 불필요)
+  // 0) 사선 맵 단독 테스트 (바로 Hexagon Heat 맵으로 진입)
   function startSoloTest() {
     if (!ensureDependencies(false)) return;
     resetPeer();
     stopRoulette();
     if (hostLoopTimer) clearInterval(hostLoopTimer);
 
-    isSoloMode = true;
+    isSoloHexTest = true;
     isHost = true;
     isPeerConnected = false;
     roomCode = 'SOLO';
@@ -1089,30 +1409,38 @@
     };
 
     enterGameScreen();
-    setConnState('오프라인 연습 중', 'ok');
-    startHostLoopTimer();
+    setConnState('오프라인 맵 테스트', 'ok');
   }
 
-  // 1) 방 만들기 (방장)
+  // 1) 방 만들기 (방장) -> 기본 로비로 시작
   function createRoom() {
     if (!ensureDependencies(true)) return;
 
     resetPeer();
     stopRoulette();
-    isSoloMode = false;
+    isSoloHexTest = false;
     rouletteSpinId = 0;
     isHost = true;
     isPeerConnected = false;
     roomCode = makeCode();
     myShirtColor = randomShirtColor();
-    activeGame = window.Games.hexagonHeat;
+    activeGame = lobbyGame;
+    gameState = {
+      phase: 'LOBBY',
+      remaining: 0,
+      round: 0,
+      minigameIndex: 0,
+      minigameName: MINIGAMES[0].name,
+      spinId: 0,
+      targetCardIndex: ROULETTE_START_INDEX + 24
+    };
     setStatus('방을 만드는 중...');
 
     peer = new Peer(ROOM_PREFIX + roomCode);
 
     peer.on('open', () => {
       enterGameScreen();
-      setConnState('친구 대기 중... (혼자 테스트 가능)', 'waiting');
+      setConnState('친구 대기 중... (혼자 룰렛 테스트 가능)', 'waiting');
       startHostLoopTimer();
     });
 
@@ -1127,7 +1455,7 @@
     });
   }
 
-  // 2) 방 입장하기 (참가자)
+  // 2) 방 입장하기 (참가자) -> 기본 로비로 시작 (방장이 게임 중이면 상태 수신 후 자동 전환)
   function joinRoom() {
     if (!ensureDependencies(true)) return;
 
@@ -1139,13 +1467,22 @@
 
     resetPeer();
     stopRoulette();
-    isSoloMode = false;
+    isSoloHexTest = false;
     rouletteSpinId = 0;
     isHost = false;
     isPeerConnected = false;
     roomCode = input;
     myShirtColor = randomShirtColor();
-    activeGame = window.Games.hexagonHeat;
+    activeGame = lobbyGame;
+    gameState = {
+      phase: 'LOBBY',
+      remaining: 0,
+      round: 0,
+      minigameIndex: 0,
+      minigameName: MINIGAMES[0].name,
+      spinId: 0,
+      targetCardIndex: ROULETTE_START_INDEX + 24
+    };
     setStatus(roomCode + ' 방에 연결 중...');
 
     peer = new Peer();
@@ -1167,20 +1504,23 @@
       clearInterval(hostLoopTimer);
       hostLoopTimer = null;
     }
-    if (activeGame && phaserScene && typeof activeGame.destroy === 'function') {
-      activeGame.destroy(phaserScene);
+    if (phaserScene) {
+      phaserScene.tweens.killAll();
+      if (activeGame && typeof activeGame.destroy === 'function') {
+        activeGame.destroy(phaserScene);
+      }
     }
     if (phaserGame) {
       phaserGame.destroy(true);
       phaserGame = null;
     }
-    activeGame = null;
+    activeGame = lobbyGame;
     phaserScene = null;
     myAvatar = null;
     otherAvatar = null;
     gameStarted = false;
     isPeerConnected = false;
-    isSoloMode = false;
+    isSoloHexTest = false;
     setHudText('');
     setStatus('');
 
@@ -1210,7 +1550,9 @@
 
     conn.on('data', (data) => {
       if (data.type === 'move') {
-        if (activeGame && typeof activeGame.onRemoteMove === 'function') {
+        if (!activeGame) return;
+        if (data.mode && data.mode !== activeGame.id) return;
+        if (typeof activeGame.onRemoteMove === 'function') {
           activeGame.onRemoteMove(data);
         }
       } else if (data.type === 'avatar') {
@@ -1238,15 +1580,17 @@
         stopRoulette();
         gameState.phase = 'LOBBY';
         gameState.remaining = 0;
+        syncActiveGameForPhase();
         renderGameState();
       }
     });
   }
 
   function sendMovePacket(payload) {
-    if (!conn || !conn.open) return;
+    if (!conn || !conn.open || !activeGame) return;
     conn.send({
       type: 'move',
+      mode: activeGame.id,
       ...payload
     });
   }
@@ -1260,7 +1604,7 @@
   }
 
   function sendState() {
-    if (!isHost || isSoloMode || !conn || !conn.open) return;
+    if (!isHost || isSoloHexTest || !conn || !conn.open) return;
     conn.send({
       type: 'state',
       phase: gameState.phase,
@@ -1274,14 +1618,7 @@
     });
   }
 
-  function resetMyPosition(withBlink = false) {
-    if (activeGame && typeof activeGame.resetPlayer === 'function') {
-      activeGame.resetPlayer(withBlink);
-    }
-  }
-
   function applyIncomingState(data) {
-    const prevPhase = gameState.phase;
     gameState.phase = data.phase;
     gameState.remaining = data.remaining;
     gameState.round = data.round;
@@ -1290,13 +1627,11 @@
     gameState.spinId = data.spinId || 0;
     gameState.targetCardIndex = data.targetCardIndex || (ROULETTE_START_INDEX + 24);
 
-    if (prevPhase !== gameState.phase && (gameState.phase === 'INTRO' || gameState.phase === 'LOBBY')) {
-      resetMyPosition(false);
-    }
     if (gameState.phase !== 'INTRO') {
       stopRoulette();
     }
 
+    syncActiveGameForPhase();
     renderGameState();
 
     if (gameState.phase === 'INTRO') {
@@ -1316,13 +1651,11 @@
     phaseStartTime = Date.now();
     phaseEndTime = durationMs > 0 ? phaseStartTime + durationMs : 0;
 
-    if (nextPhase === 'INTRO' || nextPhase === 'LOBBY') {
-      resetMyPosition(false);
-    }
     if (nextPhase !== 'INTRO') {
       stopRoulette();
     }
 
+    syncActiveGameForPhase();
     renderGameState();
 
     if (nextPhase === 'INTRO') {
@@ -1338,7 +1671,7 @@
   }
 
   function startRound() {
-    if (!isHost || gameState.phase !== 'LOBBY') return;
+    if (!isHost || isSoloHexTest || gameState.phase !== 'LOBBY') return;
 
     const pickedIdx = Math.floor(Math.random() * MINIGAMES.length);
     const pickedGame = MINIGAMES[pickedIdx];
@@ -1358,7 +1691,7 @@
   function startHostLoopTimer() {
     if (hostLoopTimer) clearInterval(hostLoopTimer);
     hostLoopTimer = setInterval(() => {
-      if (!isHost || gameState.phase === 'LOBBY') return;
+      if (!isHost || isSoloHexTest || gameState.phase === 'LOBBY') return;
 
       const leftMs = phaseEndTime - Date.now();
       const leftSec = Math.max(0, Math.ceil(leftMs / 1000));
@@ -1381,7 +1714,9 @@
 
   function renderGameState() {
     const meta = PHASE_META[gameState.phase];
-    document.getElementById('phase-badge').innerText = `현재 단계: ${meta.label}`;
+    document.getElementById('phase-badge').innerText = isSoloHexTest
+      ? '현재 단계: 사선 맵 혼자 테스트'
+      : `현재 단계: ${meta.label}`;
     document.getElementById('round-label').innerText = `라운드: ${gameState.round}`;
     document.getElementById('timer-label').innerText =
       gameState.phase === 'LOBBY' ? '남은 시간: -' : `남은 시간: ${gameState.remaining}초`;
@@ -1402,10 +1737,12 @@
       rouletteWrap.style.display = 'none';
       descBox.style.display = 'none';
       lobbyBar.style.display = 'flex';
-      startBtn.style.display = isHost ? 'block' : 'none';
-      lobbyHint.innerText = isHost
-        ? '이동·점프·추락을 자유롭게 테스트하세요!'
-        : '자유 이동 중 · 방장이 라운드를 시작하길 대기 중';
+      startBtn.style.display = (isHost && !isSoloHexTest) ? 'block' : 'none';
+      lobbyHint.innerText = isSoloHexTest
+        ? "사선 맵 혼자 테스트 중 · 오른쪽 위 '나가기'로 복귀"
+        : (isHost
+          ? '기본 로비에서 자유롭게 이동하고 룰렛을 돌려 시작하세요!'
+          : '자유 이동 중 · 방장이 라운드를 시작하길 대기 중');
     } else if (gameState.phase === 'INTRO') {
       lobbyBar.style.display = 'none';
       overlay.classList.add('intro-mode');
@@ -1440,10 +1777,11 @@
     document.getElementById('lobby').style.display = 'none';
     document.getElementById('game-container').style.display = 'block';
     document.getElementById('room-code-display').innerText = roomCode;
-    document.getElementById('role-label').innerText = isSoloMode
-      ? '혼자 테스트'
+    document.getElementById('role-label').innerText = isSoloHexTest
+      ? '사선 맵 테스트'
       : (isHost ? '방장' : '참가자');
 
+    updateControlHint();
     renderGameState();
     startPhaser();
   }
@@ -1787,7 +2125,7 @@
     }
   }
 
-  // ===== Phaser 2D 실행 (미니게임 모듈 연결 통로) =====
+  // ===== Phaser 2D 실행 (로비 / 미니게임 모듈 연결 통로) =====
   function startPhaser() {
     if (phaserGame) {
       phaserGame.destroy(true);
@@ -1830,19 +2168,9 @@
     spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
 
     if (activeGame && typeof activeGame.init === 'function') {
-      activeGame.init(this, {
-        theme: currentTheme,
-        isSoloMode,
-        isHost,
-        myAvatar,
-        otherAvatar,
-        isPeerConnected: () => isPeerConnected,
-        setHudText,
-        setAvatarDirection,
-        animateAvatar: animateR6,
-        sendMove: sendMovePacket
-      });
+      activeGame.init(this, makeGameContext());
     }
+    updateControlHint();
 
     if (isPeerConnected) {
       sendMyAvatar();
