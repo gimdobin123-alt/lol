@@ -1,33 +1,155 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <title>2D 에픽 미니게임즈 - R6 4방향 애니메이션</title>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
+    :root, [data-theme="light"] {
+      --bg-page: #f1f5f9;
+      --text-main: #1e293b;
+      --text-muted: #475569;
+      --card-bg: #ffffff;
+      --card-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --border-color: #cbd5e1;
+      --divider-color: #e2e8f0;
+      --input-bg: #f8fafc;
+      --input-text: #0f172a;
+      --code-color: #059669;
+      --badge-color: #b45309;
+      --status-waiting: #b45309;
+      --status-ok: #059669;
+      --status-err: #dc2626;
+      --phase-bar-bg: #ffffff;
+      --overlay-bg: rgba(241, 245, 249, 0.8);
+      --overlay-title: #0f172a;
+      --overlay-sub: #334155;
+      --overlay-timer: #d97706;
+      --lobby-bar-bg: rgba(255, 255, 255, 0.92);
+      --lobby-hint: #475569;
+      --switch-track: #cbd5e1;
+      --switch-knob: #ffffff;
+    }
+
+    [data-theme="dark"] {
+      --bg-page: #181825;
+      --text-main: #ffffff;
+      --text-muted: #aaaaaa;
+      --card-bg: #252538;
+      --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      --border-color: #3c3c5c;
+      --divider-color: #3e3e5e;
+      --input-bg: #1f1f30;
+      --input-text: #ffffff;
+      --code-color: #00ff88;
+      --badge-color: #ffd166;
+      --status-waiting: #ffd166;
+      --status-ok: #00ff88;
+      --status-err: #ff6b6b;
+      --phase-bar-bg: #1f1f30;
+      --overlay-bg: rgba(15, 15, 25, 0.58);
+      --overlay-title: #ffffff;
+      --overlay-sub: #d7e3fc;
+      --overlay-timer: #ffd166;
+      --lobby-bar-bg: rgba(20, 20, 35, 0.85);
+      --lobby-hint: #cbd5e1;
+      --switch-track: #5865f2;
+      --switch-knob: #ffffff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
+      padding: 64px 16px 24px;
       display: flex;
       flex-direction: column;
       justify-content: center;
       align-items: center;
       min-height: 100vh;
-      background: #181825;
-      color: #ffffff;
+      background: var(--bg-page);
+      color: var(--text-main);
       font-family: 'Malgun Gothic', sans-serif;
+      transition: background 0.2s, color 0.2s;
     }
+
+    /* 오른쪽 상단 다크 모드 스위치 */
+    .theme-toggle-wrap {
+      position: fixed;
+      top: 16px;
+      right: 20px;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      padding: 7px 12px;
+      border-radius: 999px;
+      box-shadow: var(--card-shadow);
+      font-size: 13px;
+      font-weight: bold;
+      color: var(--text-main);
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.2s, border-color 0.2s, color 0.2s;
+    }
+    .theme-input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .theme-slider {
+      position: relative;
+      width: 38px;
+      height: 20px;
+      background: var(--switch-track);
+      border-radius: 999px;
+      transition: background 0.2s;
+      display: inline-block;
+    }
+    .theme-slider::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      background: var(--switch-knob);
+      border-radius: 50%;
+      transition: transform 0.2s;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    }
+    .theme-input:checked + .theme-slider::after {
+      transform: translateX(18px);
+    }
+    .theme-input:focus-visible + .theme-slider {
+      outline: 2px solid #5865f2;
+      outline-offset: 2px;
+    }
+
     #lobby {
-      background: #252538;
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
       padding: 30px;
       border-radius: 14px;
       text-align: center;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      box-shadow: var(--card-shadow);
       width: 320px;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .divider {
+      border: none;
+      border-top: 1px solid var(--divider-color);
+      margin: 20px 0;
     }
     button {
       background: #00d285;
-      color: #111;
+      color: #111111;
       border: none;
       padding: 12px 20px;
       font-size: 16px;
@@ -40,51 +162,68 @@
     button:hover { background: #00b874; }
     button.secondary {
       background: #5865f2;
-      color: white;
+      color: #ffffff;
     }
     button.secondary:hover { background: #4752c4; }
-    input {
-      width: calc(100% - 20px);
+
+    input[type="text"] {
+      width: 100%;
       padding: 10px;
       font-size: 18px;
       text-align: center;
       border-radius: 8px;
-      border: none;
+      border: 1px solid var(--border-color);
+      background: var(--input-bg);
+      color: var(--input-text);
       margin-top: 15px;
       text-transform: uppercase;
       letter-spacing: 3px;
+      transition: background 0.2s, color 0.2s, border-color 0.2s;
     }
+    input[type="text"]::placeholder {
+      color: var(--text-muted);
+      opacity: 0.75;
+    }
+
     #status {
       margin-top: 15px;
       font-size: 14px;
-      color: #ffd166;
+      color: var(--badge-color);
       min-height: 20px;
     }
+
     #game-container {
       display: none;
       text-align: center;
       width: 720px;
+      max-width: 100%;
     }
     #room-banner {
       margin-bottom: 8px;
       font-size: 15px;
-      background: #252538;
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
       padding: 8px 16px;
       border-radius: 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      box-shadow: var(--card-shadow);
     }
     #room-code-display {
-      color: #00ff88;
+      color: var(--code-color);
       font-weight: bold;
       letter-spacing: 2px;
       font-size: 18px;
     }
+    .state-waiting { color: var(--status-waiting); }
+    .state-ok { color: var(--status-ok); }
+    .state-err { color: var(--status-err); }
+
     #phase-bar {
       margin-bottom: 8px;
-      background: #1f1f30;
-      border: 1px solid #3c3c5c;
+      background: var(--phase-bar-bg);
+      border: 1px solid var(--border-color);
       border-radius: 8px;
       padding: 8px 16px;
       display: flex;
@@ -94,7 +233,7 @@
       font-weight: bold;
     }
     #phase-badge {
-      color: #ffd166;
+      color: var(--badge-color);
     }
     #stage {
       position: relative;
@@ -102,7 +241,8 @@
       height: 480px;
       border-radius: 10px;
       overflow: hidden;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      border: 1px solid var(--border-color);
+      box-shadow: var(--card-shadow);
     }
     #center-overlay {
       position: absolute;
@@ -111,23 +251,24 @@
       flex-direction: column;
       justify-content: center;
       align-items: center;
-      background: rgba(15, 15, 25, 0.55);
+      background: var(--overlay-bg);
       pointer-events: none;
     }
     #overlay-title {
       font-size: 28px;
       font-weight: bold;
+      color: var(--overlay-title);
       margin-bottom: 8px;
     }
     #overlay-sub {
       font-size: 18px;
-      color: #d7e3fc;
+      color: var(--overlay-sub);
       margin-bottom: 12px;
     }
     #overlay-timer {
       font-size: 56px;
       font-weight: bold;
-      color: #ffd166;
+      color: var(--overlay-timer);
       line-height: 1;
     }
     #lobby-bar {
@@ -139,10 +280,10 @@
       flex-direction: column;
       align-items: center;
       gap: 6px;
-      background: rgba(20, 20, 35, 0.8);
+      background: var(--lobby-bar-bg);
       padding: 12px 20px;
       border-radius: 10px;
-      border: 1px solid #44446a;
+      border: 1px solid var(--border-color);
     }
     #start-btn {
       width: 200px;
@@ -150,19 +291,32 @@
     }
     #lobby-hint {
       font-size: 13px;
-      color: #cbd5e1;
+      color: var(--lobby-hint);
+    }
+    #control-hint {
+      color: var(--text-muted);
+      font-size: 13px;
+      margin-top: 8px;
     }
   </style>
 </head>
 <body>
 
+  <!-- 오른쪽 상단 UI 다크 모드 스위치 (기본값: 라이트) -->
+  <label class="theme-toggle-wrap" for="theme-toggle">
+    <span id="theme-icon">☀️</span>
+    <span id="theme-label">라이트</span>
+    <input type="checkbox" id="theme-toggle" class="theme-input" aria-label="다크 모드 전환">
+    <span class="theme-slider"></span>
+  </label>
+
   <!-- 1. 입장 전 로비 -->
   <div id="lobby">
     <h2>🎮 에픽 미니게임즈 실험실</h2>
-    <button onclick="createRoom()">방 만들기 (방장)</button>
-    <hr style="border-color: #3e3e5e; margin: 20px 0;">
+    <button id="create-room-btn">방 만들기 (방장)</button>
+    <hr class="divider">
     <input type="text" id="codeInput" placeholder="방 코드 입력 (예: A1B2)" maxlength="6">
-    <button class="secondary" onclick="joinRoom()">방 입장하기</button>
+    <button id="join-room-btn" class="secondary">방 입장하기</button>
     <div id="status"></div>
   </div>
 
@@ -170,7 +324,7 @@
   <div id="game-container">
     <div id="room-banner">
       <span>방 코드: <span id="room-code-display">----</span> (<span id="role-label">-</span>)</span>
-      <span id="conn-state">상대방 기다리는 중...</span>
+      <span id="conn-state" class="state-waiting">상대방 기다리는 중...</span>
     </div>
 
     <div id="phase-bar">
@@ -191,12 +345,12 @@
 
       <!-- 로비 하단 시작 바 -->
       <div id="lobby-bar">
-        <button id="start-btn" onclick="startRound()">라운드 시작</button>
+        <button id="start-btn">라운드 시작</button>
         <div id="lobby-hint"></div>
       </div>
     </div>
 
-    <p style="color:#aaa; font-size:13px; margin-top:8px;">
+    <p id="control-hint">
       방향키(↑↓←→) 또는 WASD로 이동 (로비·미니게임 단계에서만 이동 가능)
     </p>
   </div>
@@ -216,13 +370,69 @@
     RESULT: 4000
   };
 
-  // 단계별 화면 설정
+  // 단계별 화면 설정 (라이트 / 다크 배경색)
   const PHASE_META = {
-    LOBBY:   { label: '로비 (대기)',   bg: '#2d2d44' },
-    INTRO:   { label: '예고',          bg: '#3b3054' },
-    PLAYING: { label: '미니게임 진행', bg: '#20383a' },
-    RESULT:  { label: '결과',          bg: '#402c32' }
+    LOBBY:   { label: '로비 (대기)',   bgLight: '#e2e8f0', bgDark: '#2d2d44' },
+    INTRO:   { label: '예고',          bgLight: '#ede9fe', bgDark: '#3b3054' },
+    PLAYING: { label: '미니게임 진행', bgLight: '#ccfbf1', bgDark: '#20383a' },
+    RESULT:  { label: '결과',          bgLight: '#ffe4e6', bgDark: '#402c32' }
   };
+
+  // 테마 상태 (기본값: 라이트 모드)
+  let currentTheme = 'light';
+  try {
+    const savedTheme = localStorage.getItem('ui-theme');
+    if (savedTheme === 'dark' || savedTheme === 'light') {
+      currentTheme = savedTheme;
+    }
+  } catch (e) {}
+
+  function getPhaseBg(phase) {
+    const meta = PHASE_META[phase];
+    return currentTheme === 'dark' ? meta.bgDark : meta.bgLight;
+  }
+
+  function updateAvatarTheme() {
+    const isDark = currentTheme === 'dark';
+    if (myAvatar && myAvatar.tag) {
+      myAvatar.tag.setColor(isDark ? '#00ff88' : '#047857');
+    }
+    if (otherAvatar && otherAvatar.tag) {
+      otherAvatar.tag.setColor(isDark ? '#d7e3fc' : '#1d4ed8');
+    }
+  }
+
+  function applyTheme(theme, save) {
+    currentTheme = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', currentTheme);
+
+    const toggle = document.getElementById('theme-toggle');
+    const icon = document.getElementById('theme-icon');
+    const label = document.getElementById('theme-label');
+
+    if (toggle) toggle.checked = currentTheme === 'dark';
+    if (icon) icon.innerText = currentTheme === 'dark' ? '🌙' : '☀️';
+    if (label) label.innerText = currentTheme === 'dark' ? '다크' : '라이트';
+
+    if (save) {
+      try {
+        localStorage.setItem('ui-theme', currentTheme);
+      } catch (e) {}
+    }
+
+    updateAvatarTheme();
+    if (gameStarted) {
+      renderGameState();
+    } else if (phaserScene) {
+      phaserScene.cameras.main.setBackgroundColor(getPhaseBg(gameState.phase));
+    }
+  }
+
+  function setConnState(text, kind) {
+    const el = document.getElementById('conn-state');
+    el.innerText = text;
+    el.className = 'state-' + kind;
+  }
 
   // 색상 밝기 조절 (앞뒤 원근감·측면 안쪽 팔다리 음영용)
   function shadeColor(hex, factor) {
@@ -333,6 +543,15 @@
 
   // 1) 방 만들기 (방장)
   function createRoom() {
+    if (typeof Peer === 'undefined') {
+      setStatus('PeerJS를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
+      return;
+    }
+    if (typeof Phaser === 'undefined') {
+      setStatus('Phaser 엔진을 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
+      return;
+    }
+
     resetPeer();
     isHost = true;
     roomCode = makeCode();
@@ -343,8 +562,7 @@
 
     peer.on('open', () => {
       enterGameScreen();
-      document.getElementById('conn-state').innerText = '친구 대기 중... (혼자 테스트 가능)';
-      document.getElementById('conn-state').style.color = '#ffd166';
+      setConnState('친구 대기 중... (혼자 테스트 가능)', 'waiting');
       startHostLoopTimer();
     });
 
@@ -361,6 +579,15 @@
 
   // 2) 방 입장하기 (참가자)
   function joinRoom() {
+    if (typeof Peer === 'undefined') {
+      setStatus('PeerJS를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
+      return;
+    }
+    if (typeof Phaser === 'undefined') {
+      setStatus('Phaser 엔진을 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
+      return;
+    }
+
     const input = document.getElementById('codeInput').value.trim().toUpperCase();
     if (!input) {
       setStatus('방 코드를 먼저 입력해 주세요.');
@@ -390,8 +617,7 @@
     const onOpen = () => {
       isPeerConnected = true;
       enterGameScreen();
-      document.getElementById('conn-state').innerText = '🟢 상대방 연결됨!';
-      document.getElementById('conn-state').style.color = '#00ff88';
+      setConnState('🟢 상대방 연결됨!', 'ok');
       if (otherPlayer) otherPlayer.setVisible(true);
 
       if (isHost) {
@@ -425,10 +651,10 @@
       isPeerConnected = false;
       otherIsMoving = false;
       if (otherPlayer) otherPlayer.setVisible(false);
-      document.getElementById('conn-state').innerText = isHost
-        ? '🔴 참가자가 나갔습니다.'
-        : '🔴 방장 연결이 끊어졌습니다.';
-      document.getElementById('conn-state').style.color = '#ff5555';
+      setConnState(
+        isHost ? '🔴 참가자가 나갔습니다.' : '🔴 방장 연결이 끊어졌습니다.',
+        'err'
+      );
 
       if (!isHost) {
         gameState.phase = 'LOBBY';
@@ -520,7 +746,7 @@
       gameState.phase === 'LOBBY' ? '남은 시간: -' : `남은 시간: ${gameState.remaining}초`;
 
     if (phaserScene) {
-      phaserScene.cameras.main.setBackgroundColor(meta.bg);
+      phaserScene.cameras.main.setBackgroundColor(getPhaseBg(gameState.phase));
     }
 
     const overlay = document.getElementById('center-overlay');
@@ -606,8 +832,8 @@
 
   // R6 4방향 아바타 생성 함수 (피벗 관절 구조)
   function createR6Avatar(scene, x, y, shirtColor, labelText, labelColor) {
-    // 0. 바닥 그림자 (몸이 통통 튀어도 바닥에 고정)
-    const shadow = scene.add.ellipse(0, 33, 36, 10, 0x000000, 0.32);
+    // 0. 바닥 그림자
+    const shadow = scene.add.ellipse(0, 33, 36, 10, 0x000000, currentTheme === 'dark' ? 0.32 : 0.22);
 
     // 1. 다리 (엉덩이 관절 y=10 기준 회전)
     const leftLeg = scene.add.rectangle(0, 12, 13, 24, PANTS_COLOR).setStrokeStyle(1.5, OUTLINE_COLOR);
@@ -646,7 +872,6 @@
     if (smileLoaded && scene.textures.exists('smile')) {
       smileImg = scene.add.image(0, -24, 'smile').setDisplaySize(18, 18);
     } else {
-      // 정면 스마일
       frontFace = scene.add.graphics();
       frontFace.fillStyle(0x111111, 1);
       frontFace.fillEllipse(-3.6, -26.2, 2.8, 3.8);
@@ -656,11 +881,10 @@
       frontFace.arc(0, -24.5, 5.2, 0.22 * Math.PI, 0.78 * Math.PI, false);
       frontFace.strokePath();
 
-      // 측면(오른쪽 기준) 스마일 — 왼쪽 볼 때는 bodyGroup이 좌우 반전됨
       sideFace = scene.add.graphics();
       sideFace.fillStyle(0x111111, 1);
-      sideFace.fillEllipse(1.9, -26.2, 2.6, 3.8);  // 안쪽 눈
-      sideFace.fillEllipse(7.1, -26.2, 2.2, 3.8);  // 앞쪽 눈
+      sideFace.fillEllipse(1.9, -26.2, 2.6, 3.8);
+      sideFace.fillEllipse(7.1, -26.2, 2.2, 3.8);
       sideFace.lineStyle(1.8, 0x111111, 1);
       sideFace.beginPath();
       sideFace.arc(4.8, -24.6, 4.5, 0.24 * Math.PI, 0.78 * Math.PI, false);
@@ -700,6 +924,7 @@
       torsoFront, torsoSide, collar,
       head, headShade,
       smileImg, frontFace, sideFace,
+      tag,
       shirtColor,
       dir: null,
       walkPhase: 0,
@@ -726,7 +951,6 @@
       avatar.collar.setVisible(false);
       avatar.headShade.setVisible(false);
 
-      // 측면 겹침 순서: 먼 다리 -> 먼 팔 -> 몸통 -> 가까운 다리 -> 머리 -> 얼굴 -> 가까운 팔
       g.bringToTop(avatar.leftLegPivot);
       g.bringToTop(avatar.leftArmPivot);
       g.bringToTop(avatar.torsoSide);
@@ -758,7 +982,6 @@
         avatar.sideFace.setVisible(false);
       }
 
-      // 뒷모습 순서: 다리 -> 팔 -> 몸통 -> 뒷목 카라 -> 머리 -> 머리 하단 음영
       g.bringToTop(avatar.leftLegPivot);
       g.bringToTop(avatar.rightLegPivot);
       g.bringToTop(avatar.leftArmPivot);
@@ -768,13 +991,11 @@
       g.bringToTop(avatar.head);
       g.bringToTop(avatar.headShade);
     } else {
-      // down (정면)
       avatar.torsoFront.setVisible(true);
       avatar.torsoSide.setVisible(false);
       avatar.collar.setVisible(false);
       avatar.headShade.setVisible(false);
 
-      // 정면 순서: 다리 -> 팔 -> 몸통 -> 머리 -> 얼굴
       g.bringToTop(avatar.leftLegPivot);
       g.bringToTop(avatar.rightLegPivot);
       g.bringToTop(avatar.leftArmPivot);
@@ -800,7 +1021,6 @@
     if (!avatar) return;
     setAvatarDirection(avatar, dir, true);
 
-    // 이동 중 <-> 정지 상태 부드럽게 보간
     const targetBlend = isMoving ? 1 : 0;
     avatar.walkBlend += (targetBlend - avatar.walkBlend) * Math.min(1, dt * 11);
 
@@ -817,16 +1037,14 @@
     const breath = Math.sin(time * 0.0032);
     const s = Math.sin(avatar.walkPhase) * avatar.walkBlend;
 
-    // 발이 모일 때(cos=±1) 가장 높이 뜨고, 넓게 벌릴 때(cos=0) 착지하는 반동
     const walkBounce = (-Math.abs(Math.cos(avatar.walkPhase)) * 3.2 + 0.6) * avatar.walkBlend;
     const idleBob = breath * 1.1 * idleFactor;
     const g = avatar.bodyGroup;
     g.y = walkBounce + idleBob;
 
-    // 바닥 그림자 크기·진하기 연동
     const shadowScale = 1 + g.y * 0.035;
     avatar.shadow.setScale(shadowScale, 1 - (1 - shadowScale) * 0.4);
-    avatar.shadow.setAlpha(0.32 + g.y * 0.018);
+    avatar.shadow.setAlpha((currentTheme === 'dark' ? 0.32 : 0.22) + g.y * 0.015);
 
     const isSide = dir === 'right' || dir === 'left';
     const sign = dir === 'left' ? -1 : 1;
@@ -834,7 +1052,6 @@
     g.scaleY = 1 + avatar.turnPop * 0.04;
 
     if (isSide) {
-      // 측면 걷기: 팔다리가 관절 기준으로 앞뒤 진자 운동 + 몸 살짝 앞으로 기울임
       const legSwing = 0.58 * s;
       const armSwing = 0.52 * s;
       const idleArmSway = breath * 0.035 * idleFactor;
@@ -855,13 +1072,11 @@
 
       g.rotation = 0.065 * avatar.walkBlend;
 
-      // 뒤쪽(먼 쪽) 팔다리 음영 고정
       setRectColor(avatar.leftLeg, shadeColor(PANTS_COLOR, 0.78));
       setRectColor(avatar.rightLeg, PANTS_COLOR);
       setRectColor(avatar.leftArm, shadeColor(SKIN_COLOR, 0.85));
       setRectColor(avatar.rightArm, SKIN_COLOR);
     } else {
-      // 앞/뒤 걷기: 원근감(길이·높이·명암 변화) + 가벼운 좌우 흔들림
       const lFactor = dir === 'down' ? s : -s;
       const aFactor = -lFactor;
       const idleArmFlare = (0.04 + breath * 0.02) * idleFactor;
@@ -896,7 +1111,7 @@
       width: 720,
       height: 480,
       parent: 'phaser-canvas',
-      backgroundColor: PHASE_META[gameState.phase].bg,
+      backgroundColor: getPhaseBg(gameState.phase),
       physics: {
         default: 'arcade',
         arcade: { gravity: { y: 0 } }
@@ -916,19 +1131,22 @@
 
   function create() {
     phaserScene = this;
-    this.cameras.main.setBackgroundColor(PHASE_META[gameState.phase].bg);
+    this.cameras.main.setBackgroundColor(getPhaseBg(gameState.phase));
 
     const mySpawn = getMySpawn();
     const otherSpawn = isHost ? { x: 520, y: 240 } : { x: 200, y: 240 };
     otherTargetX = otherSpawn.x;
     otherTargetY = otherSpawn.y;
 
-    myAvatar = createR6Avatar(this, mySpawn.x, mySpawn.y, myShirtColor, '나', '#00ff88');
+    const myTagColor = currentTheme === 'dark' ? '#00ff88' : '#047857';
+    const otherTagColor = currentTheme === 'dark' ? '#d7e3fc' : '#1d4ed8';
+
+    myAvatar = createR6Avatar(this, mySpawn.x, mySpawn.y, myShirtColor, '나', myTagColor);
     myPlayer = myAvatar.container;
     this.physics.add.existing(myPlayer);
     myPlayer.body.setCollideWorldBounds(true);
 
-    otherAvatar = createR6Avatar(this, otherSpawn.x, otherSpawn.y, otherShirtColor, '상대', '#d7e3fc');
+    otherAvatar = createR6Avatar(this, otherSpawn.x, otherSpawn.y, otherShirtColor, '상대', otherTagColor);
     otherPlayer = otherAvatar.container;
     otherPlayer.setVisible(isPeerConnected);
 
@@ -961,7 +1179,6 @@
 
       if (vx !== 0 || vy !== 0) {
         isMoving = true;
-        // 대각선 이동 시 측면 방향을 우선 보여주고, 위/아래 직선 이동은 뒷모습/앞모습
         if (vx < 0) myDir = 'left';
         else if (vx > 0) myDir = 'right';
         else if (vy < 0) myDir = 'up';
@@ -976,7 +1193,6 @@
 
     animateR6(myAvatar, myDir, isMoving, time, dt);
 
-    // 상대방 위치 부드럽게 보간 (순간이동 느낌 제거)
     if (otherPlayer && otherAvatar && isPeerConnected) {
       const dx = otherTargetX - otherPlayer.x;
       const dy = otherTargetY - otherPlayer.y;
@@ -994,13 +1210,24 @@
       animateR6(otherAvatar, otherDir, remoteMoving, time, dt);
     }
 
-    // 방향 전환·정지 순간은 즉시 전송, 이동 중엔 0.05초마다 전송
     const stateChanged = myDir !== lastSentDir || isMoving !== lastSentMoving;
     if (conn && conn.open && (stateChanged || (isMoving && time - lastSendTime > 50))) {
       lastSendTime = time;
       sendMyPosition(isMoving);
     }
   }
+
+  // UI 이벤트 연결
+  document.getElementById('create-room-btn').addEventListener('click', createRoom);
+  document.getElementById('join-room-btn').addEventListener('click', joinRoom);
+  document.getElementById('start-btn').addEventListener('click', startRound);
+  document.getElementById('theme-toggle').addEventListener('change', (e) => {
+    applyTheme(e.target.checked ? 'dark' : 'light', true);
+    e.target.blur();
+  });
+
+  // 저장된 테마 적용 (기록이 없으면 기본값 라이트 모드)
+  applyTheme(currentTheme, false);
 </script>
 </body>
 </html>
