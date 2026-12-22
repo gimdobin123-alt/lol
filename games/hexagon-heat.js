@@ -7,7 +7,7 @@
 
   // ===== 사선 2.5D 육각 섬(Hexagon Heat) 좌표 · 물리 상수 =====
   const ISLAND_ORIGIN_X = 360;
-  const ISLAND_ORIGIN_Y = 278;
+  const ISLAND_ORIGIN_Y = 278; // 상단 깃발 배너 공간을 확보하기 위해 살짝 아래 배치
   const SQUASH_Y = 0.56;
   const HEX_R = 70;
   const HEX_IN_R = HEX_R * SQRT3 / 2;
@@ -15,7 +15,7 @@
   const HEX_DIST = HEX_IN_R * 2 + HEX_GAP;
   const HEX_ROW_Y = HEX_DIST * SQRT3 / 2;
   const HEX_FOOT_PAD = 8;
-  const PILLAR_H = 40;
+  const PILLAR_H = 40;         // z = 0 ~ -40 사이가 기둥 측면, -40 이하가 용암 수면
   const SINK_DEPTH = 48;
 
   const MOVE_SPEED = 235;
@@ -28,17 +28,18 @@
   const WORLD_LIMIT_Y = 225;
 
   // ===== 엉덩이 찍기(Hip Drop) · 충격파 · 스턴 상수 =====
-  const SLAM_AIR_DELAY = 0.16;
-  const SLAM_WINDUP = 0.09;
-  const SLAM_VEL = -780;
-  const SLAM_RECOVER = 0.18;
-  const SLAM_COOLDOWN = 1.6;
-  const SLAM_RADIUS = 74;
-  const STUN_DURATION = 1.5;
-  const STUN_IMMUNE_TIME = 1.0;
+  const SLAM_AIR_DELAY = 0.16;     // 점프 직후 광클 오발 방지
+  const SLAM_WINDUP = 0.09;        // 공중 회전 예고(손맛 + 회피 타이밍)
+  const SLAM_VEL = -780;           // 급하강 속도
+  const SLAM_RECOVER = 0.18;       // 착지 후 잠깐의 경직
+  const SLAM_COOLDOWN = 1.6;       // 엉덩이 찍기 재사용 대기
+  const SLAM_RADIUS = 74;          // 충격파 반경(바닥 원형 기준)
+  const STUN_DURATION = 1.5;       // 마리오 파티 감성 1.5초 스턴
+  const STUN_IMMUNE_TIME = 1.0;    // 스턴 해제 직후 무한 스턴 방지 면역
 
   const BEST_WAVE_KEY = 'hex-heat-best-wave';
 
+  // 타일 정의 (2-3-2 pointy-top 배치 + 색 구분용 도형)
   const HEX_TILE_DEFS = [
     { id: 'red',    label: '빨강', symbol: 'circle',   wx: -HEX_DIST * 0.5, wy: -HEX_ROW_Y, color: 0xf43f5e, darkSymbol: false },
     { id: 'yellow', label: '노랑', symbol: 'triangle', wx:  HEX_DIST * 0.5, wy: -HEX_ROW_Y, color: 0xfacc15, darkSymbol: true  },
@@ -49,13 +50,14 @@
     { id: 'cyan',   label: '하늘', symbol: 'ring',     wx:  HEX_DIST * 0.5, wy:  HEX_ROW_Y, color: 0x22d3ee, darkSymbol: true  }
   ];
 
-  // ===== 내부 상태 =====
+  // ===== 게임 전용 내부 상태 =====
   let sceneRef = null;
   let context = null;
   let currentTheme = 'light';
   let tiles = [];
   let tileById = {};
 
+  // 그래픽 / 이펙트
   let lavaGfx = null;
   let lavaPools = [];
   let embers = [];
@@ -65,6 +67,7 @@
   let particles = [];
   let fxGfx = null;
 
+  // 상단 신호 깃발 배너 & 음소거 버튼 & 오버레이
   let bannerGfx = null;
   let bannerWaveText = null;
   let bannerMainText = null;
@@ -80,10 +83,11 @@
   let restartBtnText = null;
   let restartBtnZone = null;
 
+  // 라운드/진행 상태
   let wave = 1;
   let waveCleared = 0;
   let bestWave = 0;
-  let subPhase = 'READY';
+  let subPhase = 'READY'; // READY | ANNOUNCE | SHAKE | DROP | HOLD | RISE | MATCH_OVER
   let subElapsedMs = 0;
   let subDurationMs = 1500;
   let safeTileId = null;
@@ -91,25 +95,17 @@
   let lastShakeTickIndex = -1;
   let dropSplashPlayed = false;
 
-  // 생존 / 다인 참가자 관리
+  // 생존 / 승패 상태
   let myAlive = true;
+  let otherAlive = true;
   let myEliminatedSent = false;
-  let isLocalSpectator = false;
+  let otherSplashed = false;
   let myFallReason = '용암에 빠졌습니다!';
   let matchResult = null;
   let pendingEvalTimer = 0;
   let matchOverDelayMs = 0;
   let finishSent = false;
   let lastHudText = null;
-
-  // 참가자 명단 (방장 판정 기준: 중도 퇴장해도 초기 인원 수를 보존해 1명 남았을 때 우승 처리)
-  let matchParticipants = new Map(); // id -> { id, label, isHost, disconnected }
-  let initialMatchCount = 1;
-  let syncedAliveCount = 1;
-  let syncedTotalCount = 1;
-
-  // 원격 플레이어 상태 맵 (id -> remote state)
-  let remotePlayers = new Map();
 
   // 내 아바타 물리 · 엉덩이 찍기 · 스턴 상태
   let myWx = 0;
@@ -125,7 +121,7 @@
   let coyoteTimer = 0;
   let jumpBufferTimer = 0;
 
-  let slamState = 'none';
+  let slamState = 'none'; // 'none' | 'windup' | 'diving'
   let slamDelayTimer = 0;
   let slamWindupTimer = 0;
   let slamCooldownTimer = 0;
@@ -133,6 +129,22 @@
   let mySlamSplash = false;
   let myStunTimer = 0;
   let myStunImmuneTimer = 0;
+
+  // 상대 아바타 상태
+  let otherWx = 50;
+  let otherWy = 0;
+  let otherWz = 0;
+  let otherTargetWx = 50;
+  let otherTargetWy = 0;
+  let otherTargetWz = 0;
+  let otherDir = 'down';
+  let otherIsMoving = false;
+  let otherIsFalling = false;
+  let otherSlamState = 'none';
+  let otherWindupElapsed = 0;
+  let otherIsRecovering = false;
+  let otherStunTimer = 0;
+  let otherLastPacketTime = 0;
 
   // 전송 최적화 상태
   let lastSendTime = -Infinity;
@@ -143,7 +155,7 @@
   let lastSentSlamState = 'none';
   let lastSentRecover = false;
 
-  // ===== Web Audio 합성 효과음 =====
+  // ===== Web Audio 합성 효과음 (외부 파일 불필요) =====
   let audioCtx = null;
   let soundEnabled = true;
 
@@ -310,44 +322,25 @@
     return best;
   }
 
-  function getMyId() {
+  function getMyRole() {
     if (!context || context.isSoloMode) return 'solo';
-    return context.myId || (context.isHost ? 'host' : '');
+    return context.isHost ? 'host' : 'client';
   }
 
-  function getMyLabel() {
-    if (!context || context.isSoloMode) return '나';
-    return context.myLabel || (context.isHost ? 'P1(방장)' : '참가자');
+  function getMySpawn() {
+    if (!context || context.isSoloMode || !context.isPeerConnected()) {
+      return { wx: 0, wy: 0 };
+    }
+    return context.isHost ? { wx: -48, wy: 0 } : { wx: 48, wy: 0 };
+  }
+
+  function getOtherSpawn() {
+    if (!context) return { wx: 48, wy: 0 };
+    return context.isHost ? { wx: 48, wy: 0 } : { wx: -48, wy: 0 };
   }
 
   function isAuthority() {
     return !context || context.isSoloMode || context.isHost;
-  }
-
-  // 중앙 흰 타일 안에 인원 수만큼 고르게 원형 배치
-  function computeSpawnBySlot(slot) {
-    if (!context || context.isSoloMode) return { wx: 0, wy: 0 };
-    const others = typeof context.getRemotePlayers === 'function' ? context.getRemotePlayers() : [];
-    const activeSlots = [];
-    if (!isLocalSpectator) activeSlots.push(context.mySlot || 1);
-    others.forEach((p) => {
-      if (!p.isSpectator) activeSlots.push(p.slot || 1);
-    });
-    activeSlots.sort((a, b) => a - b);
-
-    const unique = Array.from(new Set(activeSlots));
-    if (unique.length <= 1) return { wx: 0, wy: 0 };
-
-    const idx = Math.max(0, unique.indexOf(slot || 1));
-    if (unique.length === 2) {
-      return idx === 0 ? { wx: -38, wy: 0 } : { wx: 38, wy: 0 };
-    }
-    const radius = unique.length <= 4 ? 38 : 44;
-    const ang = -Math.PI / 2 + (idx * Math.PI * 2) / unique.length;
-    return {
-      wx: Math.round(Math.cos(ang) * radius),
-      wy: Math.round(Math.sin(ang) * radius)
-    };
   }
 
   function updateHud(text) {
@@ -358,7 +351,7 @@
     }
   }
 
-  // ANNOUNCE 감소 속도 완화 (W1: 3.3초 -> W25+: 1.3초)
+  // ANNOUNCE 시간이 훨씬 천천히 줄어들도록 조정 (W1: 3.3초 -> W25+: 1.3초)
   function getAnnounceMs(waveNum) {
     return Math.round(Math.max(1300, 3300 - (waveNum - 1) * 85));
   }
@@ -386,44 +379,6 @@
       t.shakeY = 0;
       t.splashed = false;
     });
-  }
-
-  function getAliveParticipants() {
-    const alive = [];
-    const myId = getMyId();
-    matchParticipants.forEach((part, id) => {
-      if (part.disconnected) return;
-      if (id === myId) {
-        if (myAlive) alive.push(part);
-      } else {
-        const rp = remotePlayers.get(id);
-        if (rp && rp.alive) alive.push(part);
-      }
-    });
-    return alive;
-  }
-
-  function buildAliveMap() {
-    const map = {};
-    const myId = getMyId();
-    if (myId) map[myId] = !isLocalSpectator && myAlive;
-    remotePlayers.forEach((rp, id) => {
-      map[id] = !!rp.alive;
-    });
-    return map;
-  }
-
-  function getDisplayCounts() {
-    if (isAuthority()) {
-      return {
-        alive: getAliveParticipants().length,
-        total: Math.max(1, initialMatchCount)
-      };
-    }
-    return {
-      alive: Math.max(0, syncedAliveCount),
-      total: Math.max(1, syncedTotalCount)
-    };
   }
 
   // ===== 배경(용암 바다 · 불씨) =====
@@ -513,7 +468,7 @@
     });
   }
 
-  // ===== 타일 도형 심볼 =====
+  // ===== 타일 도형 심볼 그리기 =====
   function drawTileSymbol(gfx, symbol, cx, cy, size, color, alpha) {
     gfx.fillStyle(color, alpha);
     gfx.lineStyle(3, color, alpha);
@@ -735,6 +690,7 @@
   function spawnShockwave(scene, wx, wy, wz = 0, radius = SLAM_RADIUS) {
     if (!scene) return;
     const p = worldToScreen(wx, wy, wz);
+    // 모든 타일(-775 이하) 위, 모든 아바타(-225 이상) 아래인 depth -500에 배치
     const g = scene.add.graphics().setPosition(p.x, p.y).setDepth(-500);
     g.fillStyle(0xf97316, 0.24);
     g.fillEllipse(0, 0, radius * 2, radius * 2 * SQUASH_Y);
@@ -761,6 +717,7 @@
       }
     });
 
+    // 충격파 먼지/불꽃 파편
     for (let i = 0; i < 8; i++) {
       const ang = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.25;
       const spd = 85 + Math.random() * 55;
@@ -866,7 +823,7 @@
     }
   }
 
-  // ===== 스턴 어지러움 별 · 쿨다운 바 =====
+  // ===== 스턴 어지러움 별 · 쿨다운 미니 바 =====
   function drawMiniStar(gfx, cx, cy, outerR, color) {
     const innerR = outerR * 0.42;
     gfx.fillStyle(color, 1);
@@ -893,6 +850,7 @@
       const scr = worldToScreen(wx, wy, 0);
       const baseZ = Math.max(groundWz, wz);
 
+      // 스턴 중: 머리 위 회전 별 3개 + 발밑 남은 시간 게이지
       if (stunTimer > 0) {
         const headY = scr.y - baseZ - 67;
         for (let i = 0; i < 3; i++) {
@@ -911,6 +869,7 @@
         fxGfx.fillStyle(ratio > 0.35 ? 0xfacc15 : 0xf87171, 1);
         fxGfx.fillRoundedRect(bx, by, bw * ratio, 4, 2);
       } else if (showCooldown && cooldownTimer > 0) {
+        // 엉덩이 찍기 쿨다운 바 (본인 화면만 표시)
         const ratio = Math.max(0, Math.min(1, 1 - cooldownTimer / SLAM_COOLDOWN));
         const bw = 30;
         const bx = scr.x - bw / 2;
@@ -922,19 +881,18 @@
       }
     };
 
-    if (!isLocalSpectator && myAlive && !myIsFalling) {
+    if (myAlive && !myIsFalling) {
       const g = getGroundTileAt(myWx, myWy);
       drawFor(myWx, myWy, myWz, g ? g.wz : 0, myStunTimer, slamCooldownTimer, true);
     }
 
-    remotePlayers.forEach((rp) => {
-      if (rp.alive && !rp.isFalling && rp.stunTimer > 0) {
-        const og = getGroundTileAt(rp.wx, rp.wy);
-        drawFor(rp.wx, rp.wy, rp.wz, og ? og.wz : 0, rp.stunTimer, 0, false);
-      }
-    });
+    if (context && context.isPeerConnected() && otherAlive && !otherIsFalling && otherStunTimer > 0) {
+      const og = getGroundTileAt(otherWx, otherWy);
+      drawFor(otherWx, otherWy, otherWz, og ? og.wz : 0, otherStunTimer, 0, false);
+    }
   }
 
+  // 엉덩이 찍기 / 스턴 포즈 보정 (index.html 의 animateR6 직후 호출)
   function applyAvatarActionPose(avatar, dir, sState, windupElapsed, isRecovering, stunTimer, time) {
     if (!avatar || !avatar.bodyGroup) return;
     const g = avatar.bodyGroup;
@@ -1078,14 +1036,13 @@
     if (context && context.isSoloMode) {
       bannerWaveText.setText(`WAVE ${wave}  ·  최고 ${bestWave}`);
     } else {
-      const counts = getDisplayCounts();
-      bannerWaveText.setText(`WAVE ${wave}  ·  생존 ${counts.alive}/${counts.total}`);
+      bannerWaveText.setText(`WAVE ${wave}  ·  생존 ${(myAlive ? 1 : 0) + (otherAlive ? 1 : 0)}/2`);
     }
 
     if (subPhase === 'READY') {
       bannerMainText.setText(wave === 1 ? '준비하세요!' : `WAVE ${wave} 시작!`);
       bannerMainText.setColor('#f8fafc');
-      bannerSubText.setText(isLocalSpectator ? '관전 중 · 다음 라운드부터 참가' : '잠시 후 안전한 색이 공개됩니다');
+      bannerSubText.setText('잠시 후 안전한 색이 공개됩니다');
     } else if (subPhase === 'ANNOUNCE' && safeTile) {
       bannerMainText.setText(`안전: ${safeTile.label}!`);
       bannerMainText.setColor('#fef08a');
@@ -1100,28 +1057,21 @@
       bannerMainText.setColor('#f87171');
       bannerSubText.setText(`안전한 발판: ${safeTile.label}`);
     } else if (subPhase === 'HOLD' && safeTile) {
-      if (isLocalSpectator) {
-        bannerMainText.setText('관전 중');
-        bannerMainText.setColor('#cbd5e1');
-        bannerSubText.setText('다음 라운드부터 참가할 수 있습니다');
-      } else {
-        bannerMainText.setText(myAlive ? '생존!' : '탈락...');
-        bannerMainText.setColor(myAlive ? '#4ade80' : '#f87171');
-        bannerSubText.setText('잠시 후 모든 발판이 올라옵니다');
-      }
+      bannerMainText.setText(myAlive ? '생존!' : '탈락...');
+      bannerMainText.setColor(myAlive ? '#4ade80' : '#f87171');
+      bannerSubText.setText('잠시 후 모든 발판이 올라옵니다');
     } else if (subPhase === 'RISE') {
       bannerMainText.setText('발판 복구 중');
       bannerMainText.setColor('#e2e8f0');
       bannerSubText.setText(`다음 WAVE ${wave + 1} 준비!`);
     } else if (subPhase === 'MATCH_OVER' && matchResult) {
-      const viewRes = buildPersonalResult(matchResult);
-      bannerMainText.setText(viewRes.title);
-      bannerMainText.setColor(viewRes.isDraw ? '#fde047' : (viewRes.isWin ? '#4ade80' : '#f87171'));
-      bannerSubText.setText(viewRes.sub);
+      bannerMainText.setText(matchResult.title);
+      bannerMainText.setColor('#4ade80');
+      bannerSubText.setText(matchResult.sub);
     }
   }
 
-  // ===== 결과 / 게임오버 오버레이 =====
+  // ===== 결과 / 혼자하기 게임오버 오버레이 =====
   function createOverlay(scene) {
     overlayGfx = scene.add.graphics().setDepth(2000).setVisible(false);
 
@@ -1171,9 +1121,9 @@
     overlayGfx.fillStyle(0x0f172a, 0.72);
     overlayGfx.fillRect(0, 0, 720, 480);
     overlayGfx.fillStyle(0x1e293b, 0.94);
-    overlayGfx.fillRoundedRect(170, 162, 380, 192, 16);
+    overlayGfx.fillRoundedRect(175, 162, 370, 192, 16);
     overlayGfx.lineStyle(3, result.isDraw ? 0xfacc15 : (result.isWin ? 0x22c55e : 0xf43f5e), 1);
-    overlayGfx.strokeRoundedRect(170, 162, 380, 192, 16);
+    overlayGfx.strokeRoundedRect(175, 162, 370, 192, 16);
     overlayGfx.setVisible(true);
 
     overlayTitleText.setText(result.title).setVisible(true);
@@ -1233,27 +1183,9 @@
     }
   }
 
-  function resetAvatarVisual(avatar) {
-    if (!avatar) return;
-    avatar.container.setAlpha(1);
-    avatar.bodyGroup.setPosition(0, 0);
-    avatar.bodyGroup.setScale(1, 1);
-    avatar.bodyGroup.setRotation(0);
-    avatar.tag.setVisible(true);
-    avatar.tag.setY(-49);
-    avatar.shadow.setVisible(true);
-    avatar.dir = null;
-    avatar.walkPhase = 0;
-    avatar.walkBlend = 0;
-    avatar.turnPop = 0;
-    if (context && typeof context.setAvatarDirection === 'function') {
-      context.setAvatarDirection(avatar, 'down', false);
-    }
-  }
-
   // ===== 네트워크 전송 =====
   function sendMyPosition(movingFlag) {
-    if (!context || context.isSoloMode || !context.isPeerConnected() || typeof context.sendMove !== 'function') return;
+    if (!context || !context.isPeerConnected() || typeof context.sendMove !== 'function') return;
     lastSentDir = myDir;
     lastSentMoving = !!movingFlag;
     lastSentFalling = myIsFalling;
@@ -1275,7 +1207,6 @@
 
   function sendWaveState() {
     if (!context || context.isSoloMode || !context.isHost || typeof context.sendGameEvent !== 'function') return;
-    const counts = getDisplayCounts();
     context.sendGameEvent({
       event: 'waveState',
       wave,
@@ -1284,15 +1215,14 @@
       safeTileId,
       subDurationMs,
       elapsedMs: Math.round(subElapsedMs),
-      aliveMap: buildAliveMap(),
-      aliveCount: counts.alive,
-      totalCount: counts.total,
+      hostAlive: myAlive,
+      clientAlive: otherAlive,
       matchResult
     });
   }
 
   function resetLocalPlayer() {
-    const spawn = computeSpawnBySlot(context ? context.mySlot : 1);
+    const spawn = getMySpawn();
     myWx = spawn.wx;
     myWy = spawn.wy;
     myWz = 0;
@@ -1303,7 +1233,7 @@
     myFallVx = 0;
     myFallVy = 0;
     mySplashed = false;
-    myAlive = !isLocalSpectator;
+    myAlive = true;
     myEliminatedSent = false;
     coyoteTimer = COYOTE_TIME;
     jumpBufferTimer = 0;
@@ -1318,81 +1248,59 @@
     myStunImmuneTimer = 0;
 
     if (context && context.myAvatar) {
-      resetAvatarVisual(context.myAvatar);
-      context.myAvatar.container.setVisible(!isLocalSpectator);
+      context.myAvatar.container.setVisible(true);
+      context.myAvatar.container.setAlpha(1);
+      context.myAvatar.bodyGroup.setPosition(0, 0);
+      context.myAvatar.bodyGroup.setScale(1, 1);
+      context.myAvatar.bodyGroup.setRotation(0);
+      context.myAvatar.tag.setVisible(true);
+      context.myAvatar.tag.setY(-49);
+      context.myAvatar.shadow.setVisible(true);
+      context.myAvatar.dir = null;
+      context.myAvatar.walkPhase = 0;
+      context.myAvatar.walkBlend = 0;
+      context.myAvatar.turnPop = 0;
+      if (typeof context.setAvatarDirection === 'function') {
+        context.setAvatarDirection(context.myAvatar, 'down', false);
+      }
       syncAvatarTransform(context.myAvatar, myWx, myWy, 0, false, tileById.white || null);
     }
-    if (!isLocalSpectator) sendMyPosition(false);
+    sendMyPosition(false);
   }
 
-  function createRemoteRecord(p) {
-    const spawn = computeSpawnBySlot(p.slot || 1);
-    const alive = !p.isSpectator;
-    const rp = {
-      id: p.id,
-      label: p.label || '참가자',
-      slot: p.slot || 1,
-      avatar: p.avatar || null,
-      wx: spawn.wx,
-      wy: spawn.wy,
-      wz: 0,
-      targetWx: spawn.wx,
-      targetWy: spawn.wy,
-      targetWz: 0,
-      dir: 'down',
-      isMoving: false,
-      isFalling: false,
-      slamState: 'none',
-      windupElapsed: 0,
-      isRecovering: false,
-      stunTimer: 0,
-      splashed: false,
-      alive,
-      lastPacketTime: 0
-    };
-    if (rp.avatar) {
-      resetAvatarVisual(rp.avatar);
-      rp.avatar.container.setVisible(alive);
-      syncAvatarTransform(rp.avatar, rp.wx, rp.wy, 0, false, tileById.white || null);
-    }
-    return rp;
-  }
+  function resetOtherPlayer() {
+    const otherSpawn = getOtherSpawn();
+    otherWx = otherTargetWx = otherSpawn.wx;
+    otherWy = otherTargetWy = otherSpawn.wy;
+    otherWz = otherTargetWz = 0;
+    otherDir = 'down';
+    otherIsMoving = false;
+    otherIsFalling = false;
+    otherSlamState = 'none';
+    otherWindupElapsed = 0;
+    otherIsRecovering = false;
+    otherStunTimer = 0;
+    otherSplashed = false;
+    otherAlive = !!(context && context.isPeerConnected());
+    otherLastPacketTime = 0;
 
-  function syncRemotePlayersFromContext() {
-    remotePlayers = new Map();
-    if (!context || context.isSoloMode || typeof context.getRemotePlayers !== 'function') return;
-    const list = context.getRemotePlayers();
-    list.forEach((p) => {
-      remotePlayers.set(p.id, createRemoteRecord(p));
-    });
-  }
-
-  function buildMatchParticipants() {
-    matchParticipants = new Map();
-    const myId = getMyId();
-    if (!isLocalSpectator) {
-      matchParticipants.set(myId, {
-        id: myId,
-        label: getMyLabel(),
-        isHost: !context || context.isHost,
-        disconnected: false
-      });
+    if (context && context.otherAvatar) {
+      context.otherAvatar.container.setVisible(!!(context && context.isPeerConnected()));
+      context.otherAvatar.container.setAlpha(1);
+      context.otherAvatar.bodyGroup.setPosition(0, 0);
+      context.otherAvatar.bodyGroup.setScale(1, 1);
+      context.otherAvatar.bodyGroup.setRotation(0);
+      context.otherAvatar.tag.setVisible(true);
+      context.otherAvatar.tag.setY(-49);
+      context.otherAvatar.dir = null;
+      context.otherAvatar.walkPhase = 0;
+      context.otherAvatar.walkBlend = 0;
+      context.otherAvatar.turnPop = 0;
+      if (typeof context.setAvatarDirection === 'function') {
+        context.setAvatarDirection(context.otherAvatar, 'down', false);
+      }
+      syncAvatarTransform(context.otherAvatar, otherWx, otherWy, 0, false, tileById.white || null);
     }
-    if (context && !context.isSoloMode && typeof context.getRemotePlayers === 'function') {
-      context.getRemotePlayers().forEach((p) => {
-        if (!p.isSpectator) {
-          matchParticipants.set(p.id, {
-            id: p.id,
-            label: p.label || '참가자',
-            isHost: !!p.isHost,
-            disconnected: false
-          });
-        }
-      });
-    }
-    initialMatchCount = Math.max(1, matchParticipants.size);
-    syncedAliveCount = initialMatchCount;
-    syncedTotalCount = initialMatchCount;
   }
 
   // ===== 라운드 상태 전환 =====
@@ -1444,10 +1352,10 @@
     subPhase = 'MATCH_OVER';
     subElapsedMs = 0;
     subDurationMs = 0;
-    matchOverDelayMs = 3200;
+    matchOverDelayMs = 3100;
     pendingEvalTimer = 0;
     myStunTimer = 0;
-    remotePlayers.forEach((rp) => { rp.stunTimer = 0; });
+    otherStunTimer = 0;
 
     const viewResult = buildPersonalResult(result);
     showMatchOverlay(viewResult);
@@ -1463,13 +1371,11 @@
 
   function buildPersonalResult(raw) {
     if (!context || context.isSoloMode) return raw;
-    if (raw.isSingleFinish) {
-      return { ...raw, isWin: false, isDraw: false };
-    }
     if (raw.isDraw) {
       return { ...raw, isWin: false };
     }
-    const isWin = raw.winnerId === getMyId();
+    const myRole = getMyRole();
+    const isWin = raw.winnerRole === myRole;
     return {
       ...raw,
       isWin,
@@ -1478,47 +1384,38 @@
     };
   }
 
-  function evaluateMultiplayerOutcome(leftReason = false) {
+  function evaluateMultiplayerOutcome() {
     if (!context || context.isSoloMode || !context.isHost || subPhase === 'MATCH_OVER') return;
 
-    const aliveList = getAliveParticipants();
-    if (initialMatchCount <= 1) {
-      if (aliveList.length === 0) {
-        finishWithMatchResult({
-          title: '💀 게임 종료',
-          sub: `WAVE ${wave} · 생존 ${waveCleared}라운드`,
-          summary: `혼자 테스트 종료 (생존 ${waveCleared}라운드)`,
-          isDraw: false,
-          isSingleFinish: true,
-          winnerId: null
-        });
-      }
-      return;
-    }
-
-    if (aliveList.length === 0) {
+    if (!myAlive && !otherAlive) {
       finishWithMatchResult({
         title: '🤝 무승부!',
-        sub: '마지막 생존자들이 동시에 탈락했습니다!',
+        sub: '동시에 용암에 빠졌습니다!',
         summary: '무승부 (동시 탈락)',
         isDraw: true,
-        winnerId: null
+        winnerRole: null
       });
-    } else if (aliveList.length === 1) {
-      const winner = aliveList[0];
-      const suffix = leftReason ? ' (상대 퇴장)' : '';
+    } else if (myAlive && !otherAlive) {
       finishWithMatchResult({
-        title: `🏆 ${winner.label} 승리!`,
-        sub: `끝까지 살아남았습니다!${suffix}`,
-        summary: `우승: ${winner.label}${suffix}`,
+        title: '🏆 승리!',
+        sub: '방장이 끝까지 살아남았습니다!',
+        summary: '우승: 방장 (참가자 탈락)',
         isDraw: false,
-        winnerId: winner.id
+        winnerRole: 'host'
+      });
+    } else if (!myAlive && otherAlive) {
+      finishWithMatchResult({
+        title: '💀 탈락...',
+        sub: '참가자가 끝까지 살아남았습니다!',
+        summary: '우승: 참가자 (방장 탈락)',
+        isDraw: false,
+        winnerRole: 'client'
       });
     }
   }
 
   function handleLocalElimination() {
-    if (!myAlive || isLocalSpectator) return;
+    if (!myAlive) return;
     myAlive = false;
     myIsFalling = false;
     myStunTimer = 0;
@@ -1538,7 +1435,7 @@
         summary: `생존 ${waveCleared}라운드`,
         isDraw: false,
         isWin: false,
-        winnerId: null
+        winnerRole: null
       });
       return;
     }
@@ -1547,17 +1444,16 @@
       myEliminatedSent = true;
       context.sendGameEvent({
         event: 'playerEliminated',
+        role: getMyRole(),
         wave
       });
     }
     playSfx('lose');
 
     if (context && context.isHost) {
-      sendWaveState();
-      const aliveCount = getAliveParticipants().length;
-      if (aliveCount === 0) {
-        evaluateMultiplayerOutcome(false);
-      } else if (aliveCount === 1 && initialMatchCount >= 2) {
+      if (!otherAlive) {
+        evaluateMultiplayerOutcome();
+      } else {
         pendingEvalTimer = 0.25;
       }
     }
@@ -1659,7 +1555,6 @@
     sceneRef = scene;
     context = ctx;
     currentTheme = ctx.theme === 'dark' ? 'dark' : 'light';
-    isLocalSpectator = !ctx.isSoloMode && typeof ctx.isLocalSpectator === 'function' && !!ctx.isLocalSpectator();
     bestWave = loadBestWave();
 
     tiles = HEX_TILE_DEFS.map((d) => ({
@@ -1703,8 +1598,7 @@
     createBannerAndControls(scene);
     createOverlay(scene);
 
-    buildMatchParticipants();
-    syncRemotePlayersFromContext();
+    resetOtherPlayer();
     resetLocalPlayer();
 
     if (isAuthority()) {
@@ -1716,7 +1610,7 @@
     }
 
     renderBanner();
-    updateHud(isLocalSpectator ? '관전 중 (다음 라운드부터 참가)' : '');
+    updateHud('');
   }
 
   function update(scene, time, dt, input) {
@@ -1755,14 +1649,14 @@
     if (pendingEvalTimer > 0) {
       pendingEvalTimer -= dt;
       if (pendingEvalTimer <= 0) {
-        evaluateMultiplayerOutcome(false);
+        evaluateMultiplayerOutcome();
         if (subPhase === 'MATCH_OVER') return;
       }
     }
 
     advanceWaveTimeline(dt * 1000);
 
-    // 타이머 감소
+    // 엉덩이 찍기 · 스턴 타이머 감소
     if (slamDelayTimer > 0) slamDelayTimer = Math.max(0, slamDelayTimer - dt);
     if (slamCooldownTimer > 0) slamCooldownTimer = Math.max(0, slamCooldownTimer - dt);
     if (mySlamRecoverTimer > 0) mySlamRecoverTimer = Math.max(0, mySlamRecoverTimer - dt);
@@ -1774,23 +1668,24 @@
         myStunImmuneTimer = STUN_IMMUNE_TIME;
       }
     }
-    remotePlayers.forEach((rp) => {
-      if (rp.stunTimer > 0) rp.stunTimer = Math.max(0, rp.stunTimer - dt);
-    });
+    if (otherStunTimer > 0) {
+      otherStunTimer = Math.max(0, otherStunTimer - dt);
+    }
 
+    // 조작 가능 여부: 스턴 / 엉덩이 찍기 중 / 착지 경직 중에는 이동·점프 제한
     const isSlamming = slamState === 'windup' || slamState === 'diving';
     const isStunned = myStunTimer > 0;
     const isRecovering = mySlamRecoverTimer > 0;
-    const activePlay = !isLocalSpectator && myAlive;
-    const canControl = !!input.canControl && activePlay && !myIsFalling && !isStunned && !isSlamming && !isRecovering;
+    const canControl = !!input.canControl && myAlive && !myIsFalling && !isStunned && !isSlamming && !isRecovering;
 
     let isMoving = false;
     let vx = 0;
     let vy = 0;
 
-    if (isStunned || !activePlay) {
+    // 스페이스 입력 처리 (지상/코요테 -> 점프, 공중 -> 엉덩이 찍기)
+    if (isStunned) {
       jumpBufferTimer = 0;
-    } else if (input.canControl && !myIsFalling && input.jumpPressed) {
+    } else if (input.canControl && myAlive && !myIsFalling && input.jumpPressed) {
       if (myOnGround || coyoteTimer > 0) {
         jumpBufferTimer = JUMP_BUFFER_TIME;
         ensureAudio();
@@ -1814,7 +1709,7 @@
       jumpBufferTimer = Math.max(0, jumpBufferTimer - dt);
     }
 
-    if (activePlay) {
+    if (myAlive) {
       if (myIsFalling) {
         myFallVx *= Math.max(0, 1 - dt * 3.2);
         myFallVy *= Math.max(0, 1 - dt * 3.2);
@@ -1856,6 +1751,7 @@
           }
         }
 
+        // 발밑 타일 확인
         if (myOnGround) {
           const gTile = getGroundTileAt(myWx, myWy);
           if (gTile) {
@@ -1878,6 +1774,7 @@
           }
         }
 
+        // 점프 (지상 또는 코요테 타임)
         if (canControl && jumpBufferTimer > 0 && (myOnGround || coyoteTimer > 0)) {
           myOnGround = false;
           coyoteTimer = 0;
@@ -1928,6 +1825,7 @@
                 if (context.isPeerConnected() && !context.isSoloMode && typeof context.sendGameEvent === 'function') {
                   context.sendGameEvent({
                     event: 'slamImpact',
+                    role: getMyRole(),
                     wx: Math.round(myWx * 10) / 10,
                     wy: Math.round(myWy * 10) / 10,
                     wz: Math.round(landTile.wz * 10) / 10,
@@ -1973,79 +1871,68 @@
         );
       }
       updateHud('');
-    } else if (isLocalSpectator) {
-      updateHud('관전 중 (다음 라운드부터 참가)');
     } else {
-      updateHud(context.isSoloMode ? '' : '탈락! 다른 플레이어 관전 중...');
+      updateHud(context.isSoloMode ? '' : '탈락! 상대방 관전 중...');
     }
 
-    // 모든 원격 아바타 보간 & 렌더링
-    const nowPerf = performance.now();
-    remotePlayers.forEach((rp) => {
-      if (!rp.avatar) return;
-      if (!rp.alive && !rp.isFalling) {
-        rp.avatar.container.setVisible(false);
-        return;
-      }
-      rp.avatar.container.setVisible(true);
+    // 상대 아바타 보간
+    if (context.otherAvatar && context.isPeerConnected()) {
+      if (otherAlive || otherIsFalling) {
+        const dist = Math.hypot(otherTargetWx - otherWx, otherTargetWy - otherWy);
+        if (dist > 180) {
+          otherWx = otherTargetWx;
+          otherWy = otherTargetWy;
+          otherWz = otherTargetWz;
+        } else {
+          const smooth = 1 - Math.exp(-16 * dt);
+          otherWx += (otherTargetWx - otherWx) * smooth;
+          otherWy += (otherTargetWy - otherWy) * smooth;
+          otherWz += (otherTargetWz - otherWz) * smooth;
+        }
 
-      const dist = Math.hypot(rp.targetWx - rp.wx, rp.targetWy - rp.wy);
-      if (dist > 180) {
-        rp.wx = rp.targetWx;
-        rp.wy = rp.targetWy;
-        rp.wz = rp.targetWz;
-      } else {
-        const smooth = 1 - Math.exp(-16 * dt);
-        rp.wx += (rp.targetWx - rp.wx) * smooth;
-        rp.wy += (rp.targetWy - rp.wy) * smooth;
-        rp.wz += (rp.targetWz - rp.wz) * smooth;
-      }
+        if (otherSlamState === 'windup') {
+          otherWindupElapsed += dt;
+        } else {
+          otherWindupElapsed = 0;
+        }
 
-      if (rp.slamState === 'windup') {
-        rp.windupElapsed += dt;
-      } else {
-        rp.windupElapsed = 0;
-      }
+        if (otherIsFalling && otherWz <= -PILLAR_H && !otherSplashed) {
+          otherSplashed = true;
+          spawnLavaSplash(scene, otherWx, otherWy, 1.25, true);
+        }
 
-      if (rp.isFalling && rp.wz <= -PILLAR_H && !rp.splashed) {
-        rp.splashed = true;
-        spawnLavaSplash(scene, rp.wx, rp.wy, 1.25, true);
+        const otherGround = getGroundTileAt(otherWx, otherWy);
+        const remoteMoving = otherIsMoving && (performance.now() - otherLastPacketTime < 600);
+        syncAvatarTransform(context.otherAvatar, otherWx, otherWy, otherWz, otherIsFalling, otherGround);
+        const otherAir = Math.max(0, otherWz - (otherGround ? otherGround.wz : 0));
+        context.animateAvatar(context.otherAvatar, otherDir, remoteMoving, otherAir, otherIsFalling, time, dt);
+        if (!otherIsFalling) {
+          applyAvatarActionPose(
+            context.otherAvatar,
+            otherDir,
+            otherSlamState,
+            otherWindupElapsed,
+            otherIsRecovering,
+            otherStunTimer,
+            time
+          );
+        }
       }
+    }
 
-      const rpGround = getGroundTileAt(rp.wx, rp.wy);
-      const remoteMoving = rp.isMoving && (nowPerf - rp.lastPacketTime < 600);
-      syncAvatarTransform(rp.avatar, rp.wx, rp.wy, rp.wz, rp.isFalling, rpGround);
-      const rpAir = Math.max(0, rp.wz - (rpGround ? rpGround.wz : 0));
-      context.animateAvatar(rp.avatar, rp.dir, remoteMoving, rpAir, rp.isFalling, time, dt);
-      if (!rp.isFalling) {
-        applyAvatarActionPose(
-          rp.avatar,
-          rp.dir,
-          rp.slamState,
-          rp.windupElapsed,
-          rp.isRecovering,
-          rp.stunTimer,
-          time
-        );
-      }
-    });
-
-    // 네트워크 위치 전송 (인원 5명 이상이면 주기 60ms로 자동 완화)
-    if (activePlay && context.isPeerConnected()) {
-      const isAir = !myOnGround;
-      const isRec = mySlamRecoverTimer > 0;
-      const sendInterval = remotePlayers.size >= 4 ? 60 : 50;
-      const stateChanged =
-        myDir !== lastSentDir ||
-        isMoving !== lastSentMoving ||
-        myIsFalling !== lastSentFalling ||
-        isAir !== lastSentAir ||
-        slamState !== lastSentSlamState ||
-        isRec !== lastSentRecover;
-      if (stateChanged || ((isMoving || isAir || myIsFalling) && time - lastSendTime > sendInterval)) {
-        lastSendTime = time;
-        sendMyPosition(isMoving);
-      }
+    // 네트워크 위치 전송
+    const isAir = !myOnGround;
+    const isRec = mySlamRecoverTimer > 0;
+    const stateChanged =
+      myDir !== lastSentDir ||
+      isMoving !== lastSentMoving ||
+      myIsFalling !== lastSentFalling ||
+      isAir !== lastSentAir ||
+      slamState !== lastSentSlamState ||
+      isRec !== lastSentRecover;
+    if (context.isPeerConnected() && (stateChanged || ((isMoving || isAir || myIsFalling) && time - lastSendTime > 50))) {
+      lastSendTime = time;
+      sendMyPosition(isMoving);
     }
 
     redrawHexIsland(time);
@@ -2100,49 +1987,36 @@
 
     tiles = [];
     tileById = {};
-    remotePlayers.clear();
-    matchParticipants.clear();
     lastHudText = null;
     sceneRef = null;
     context = null;
   }
 
-  function onRemoteJoin(player) {
-    if (!player || !player.id) return;
-    remotePlayers.set(player.id, createRemoteRecord(player));
-    if (context && context.isHost && !context.isSoloMode) {
-      sendWaveState();
+  function onRemoteMove(data) {
+    otherTargetWx = typeof data.wx === 'number' ? data.wx : 0;
+    otherTargetWy = typeof data.wy === 'number' ? data.wy : 0;
+    otherTargetWz = typeof data.wz === 'number' ? data.wz : 0;
+    otherDir = data.dir || 'down';
+    otherIsMoving = !!data.moving;
+    otherIsFalling = !!data.falling;
+    const prevSlam = otherSlamState;
+    otherSlamState = data.slamState || 'none';
+    if (otherSlamState === 'windup' && prevSlam !== 'windup') {
+      otherWindupElapsed = 0;
     }
-  }
-
-  function onRemoteMove(fromId, data) {
-    const rp = remotePlayers.get(fromId);
-    if (!rp) return;
-    rp.targetWx = typeof data.wx === 'number' ? data.wx : 0;
-    rp.targetWy = typeof data.wy === 'number' ? data.wy : 0;
-    rp.targetWz = typeof data.wz === 'number' ? data.wz : 0;
-    rp.dir = data.dir || 'down';
-    rp.isMoving = !!data.moving;
-    rp.isFalling = !!data.falling;
-    const prevSlam = rp.slamState;
-    rp.slamState = data.slamState || 'none';
-    if (rp.slamState === 'windup' && prevSlam !== 'windup') {
-      rp.windupElapsed = 0;
-    }
-    rp.isRecovering = !!data.recover;
+    otherIsRecovering = !!data.recover;
     if (typeof data.alive === 'boolean') {
-      rp.alive = data.alive;
-      if (!rp.alive && !rp.isFalling && rp.avatar) {
-        rp.avatar.container.setVisible(false);
-        rp.stunTimer = 0;
+      otherAlive = data.alive;
+      if (!otherAlive && !otherIsFalling && context && context.otherAvatar) {
+        context.otherAvatar.container.setVisible(false);
+        otherStunTimer = 0;
       }
     }
-    rp.lastPacketTime = performance.now();
+    otherLastPacketTime = performance.now();
   }
 
-  function onGameEvent(fromId, data) {
+  function onGameEvent(data) {
     if (!context || context.isSoloMode) return;
-    const myId = getMyId();
 
     if (data.event === 'waveState' && !context.isHost) {
       wave = data.wave || 1;
@@ -2152,23 +2026,14 @@
       safeTileId = data.safeTileId || null;
       subDurationMs = data.subDurationMs || 1500;
       subElapsedMs = Math.min(subDurationMs, data.elapsedMs || 0);
-      if (typeof data.aliveCount === 'number') syncedAliveCount = data.aliveCount;
-      if (typeof data.totalCount === 'number') syncedTotalCount = data.totalCount;
 
-      if (data.aliveMap && typeof data.aliveMap === 'object') {
-        if (!isLocalSpectator && !myEliminatedSent && typeof data.aliveMap[myId] === 'boolean') {
-          myAlive = data.aliveMap[myId];
-          if (!myAlive && context.myAvatar) context.myAvatar.container.setVisible(false);
+      if (typeof data.clientAlive === 'boolean') myAlive = data.clientAlive;
+      if (typeof data.hostAlive === 'boolean') {
+        otherAlive = data.hostAlive;
+        if (!otherAlive && !otherIsFalling && context.otherAvatar) {
+          context.otherAvatar.container.setVisible(false);
+          otherStunTimer = 0;
         }
-        remotePlayers.forEach((rp, id) => {
-          if (typeof data.aliveMap[id] === 'boolean') {
-            rp.alive = data.aliveMap[id];
-            if (!rp.alive && !rp.isFalling && rp.avatar) {
-              rp.avatar.container.setVisible(false);
-              rp.stunTimer = 0;
-            }
-          }
-        });
       }
 
       if (prevSub !== subPhase) {
@@ -2204,7 +2069,7 @@
         } else if (subPhase === 'MATCH_OVER' && data.matchResult) {
           matchResult = data.matchResult;
           myStunTimer = 0;
-          remotePlayers.forEach((rp) => { rp.stunTimer = 0; });
+          otherStunTimer = 0;
           const viewResult = buildPersonalResult(data.matchResult);
           showMatchOverlay(viewResult);
           if (viewResult.isWin) {
@@ -2215,10 +2080,9 @@
           }
         }
       }
-    } else if (data.event === 'slamImpact' && fromId !== myId) {
-      const rp = remotePlayers.get(fromId);
-      const rx = typeof data.wx === 'number' ? data.wx : (rp ? rp.wx : 0);
-      const ry = typeof data.wy === 'number' ? data.wy : (rp ? rp.wy : 0);
+    } else if (data.event === 'slamImpact' && data.role !== getMyRole()) {
+      const rx = typeof data.wx === 'number' ? data.wx : otherWx;
+      const ry = typeof data.wy === 'number' ? data.wy : otherWy;
       const rz = typeof data.wz === 'number' ? data.wz : 0;
       const rad = typeof data.radius === 'number' ? data.radius : SLAM_RADIUS;
 
@@ -2228,7 +2092,8 @@
         sceneRef.cameras.main.shake(90, 0.005);
       }
 
-      if (!isLocalSpectator && subPhase !== 'MATCH_OVER' && myAlive && !myIsFalling && myStunTimer <= 0 && myStunImmuneTimer <= 0) {
+      // 맞는 쪽 화면 기준으로 거리 + 점프 회피(지상 여부) 체크
+      if (subPhase !== 'MATCH_OVER' && myAlive && !myIsFalling && myStunTimer <= 0 && myStunImmuneTimer <= 0) {
         const dist = Math.hypot(myWx - rx, myWy - ry);
         const myGround = getGroundTileAt(myWx, myWy);
         const myGroundWz = myGround ? myGround.wz : -PILLAR_H;
@@ -2246,51 +2111,43 @@
           if (typeof context.sendGameEvent === 'function') {
             context.sendGameEvent({
               event: 'playerStunned',
-              attackerId: fromId,
+              role: getMyRole(),
               durationMs: Math.round(STUN_DURATION * 1000)
             });
           }
         }
       }
-    } else if (data.event === 'playerStunned' && fromId !== myId) {
-      const rp = remotePlayers.get(fromId);
-      if (rp) {
-        rp.stunTimer = (data.durationMs || Math.round(STUN_DURATION * 1000)) / 1000;
+    } else if (data.event === 'playerStunned' && data.role !== getMyRole()) {
+      otherStunTimer = (data.durationMs || Math.round(STUN_DURATION * 1000)) / 1000;
+      playSfx('stunHit');
+    } else if (data.event === 'playerEliminated' && context.isHost && data.role === 'client') {
+      otherAlive = false;
+      otherIsFalling = false;
+      otherStunTimer = 0;
+      if (context.otherAvatar) {
+        context.otherAvatar.container.setVisible(false);
       }
-      if (data.attackerId === myId) {
-        playSfx('stunHit');
-      }
-    } else if (data.event === 'playerEliminated' && context.isHost) {
-      const rp = remotePlayers.get(fromId);
-      if (rp) {
-        rp.alive = false;
-        rp.isFalling = false;
-        rp.stunTimer = 0;
-        if (rp.avatar) rp.avatar.container.setVisible(false);
-      }
-      sendWaveState();
-      const aliveCount = getAliveParticipants().length;
-      if (aliveCount === 0) {
-        evaluateMultiplayerOutcome(false);
-      } else if (aliveCount === 1 && initialMatchCount >= 2) {
+      if (!myAlive) {
+        evaluateMultiplayerOutcome();
+      } else {
         pendingEvalTimer = 0.25;
       }
     }
   }
 
-  function onRemoteDisconnect(peerId) {
-    remotePlayers.delete(peerId);
-    const part = matchParticipants.get(peerId);
-    if (part) part.disconnected = true;
-
+  function onRemoteDisconnect() {
+    otherIsMoving = false;
+    otherIsFalling = false;
+    otherAlive = false;
+    otherStunTimer = 0;
     if (context && context.isHost && !context.isSoloMode && subPhase !== 'MATCH_OVER') {
-      sendWaveState();
-      if (part && initialMatchCount >= 2) {
-        const aliveCount = getAliveParticipants().length;
-        if (aliveCount <= 1) {
-          evaluateMultiplayerOutcome(true);
-        }
-      }
+      finishWithMatchResult({
+        title: '🏆 부전승!',
+        sub: '상대방이 나갔습니다.',
+        summary: '부전승 (상대 퇴장)',
+        isDraw: false,
+        winnerRole: 'host'
+      });
     }
   }
 
@@ -2303,8 +2160,6 @@
     destroy,
     resetPlayer: resetLocalPlayer,
     sendCurrentPosition: () => sendMyPosition(false),
-    sendFullSync: sendWaveState,
-    onRemoteJoin,
     onRemoteMove,
     onGameEvent,
     onRemoteDisconnect
