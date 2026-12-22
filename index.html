@@ -2,66 +2,272 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <title>내 첫 Phaser 게임</title>
-  <!-- 1. 인터넷에서 Phaser 엔진을 자동으로 불러옵니다 (설치 불필요) -->
+  <title>2D 멀티플레이어 실험실</title>
+  <!-- Phaser 3 게임 엔진 -->
   <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
+  <!-- PeerJS (서버 없이 방 코드로 직접 연결) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
-    body { margin: 0; display: flex; justify-content: center; align-items: center; height: 100vh; background: #1e1e2e; }
+    body {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      background: #181825;
+      color: #ffffff;
+      font-family: 'Malgun Gothic', sans-serif;
+    }
+    #lobby {
+      background: #252538;
+      padding: 30px;
+      border-radius: 14px;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      width: 320px;
+    }
+    button {
+      background: #00d285;
+      color: #111;
+      border: none;
+      padding: 12px 20px;
+      font-size: 16px;
+      font-weight: bold;
+      border-radius: 8px;
+      cursor: pointer;
+      width: 100%;
+      margin-top: 10px;
+    }
+    button:hover { background: #00b874; }
+    button.secondary {
+      background: #5865f2;
+      color: white;
+    }
+    input {
+      width: calc(100% - 20px);
+      padding: 10px;
+      font-size: 18px;
+      text-align: center;
+      border-radius: 8px;
+      border: none;
+      margin-top: 15px;
+      text-transform: uppercase;
+      letter-spacing: 3px;
+    }
+    #status {
+      margin-top: 15px;
+      font-size: 14px;
+      color: #ffd166;
+      min-height: 20px;
+    }
+    #game-container {
+      display: none; /* 방에 입장하면 보임 */
+      text-align: center;
+    }
+    #room-banner {
+      margin-bottom: 10px;
+      font-size: 18px;
+      background: #252538;
+      padding: 8px 18px;
+      border-radius: 8px;
+    }
+    #room-code-display {
+      color: #00ff88;
+      font-weight: bold;
+      letter-spacing: 2px;
+      font-size: 22px;
+    }
   </style>
 </head>
 <body>
 
+  <!-- 1. 로비 화면 (방 만들기 / 방 코드 입력) -->
+  <div id="lobby">
+    <h2>🎮 2D 멀티 실험실</h2>
+    <button onclick="createRoom()">방 만들기 (호스트)</button>
+    <hr style="border-color: #3e3e5e; margin: 20px 0;">
+    <input type="text" id="codeInput" placeholder="방 코드 입력 (예: A1B2)" maxlength="6">
+    <button class="secondary" onclick="joinRoom()">방 입장하기</button>
+    <div id="status"></div>
+  </div>
+
+  <!-- 2. 게임 화면 (입장 후 표시) -->
+  <div id="game-container">
+    <div id="room-banner">
+      방 코드: <span id="room-code-display">----</span> |
+      <span id="conn-state">상대방 기다리는 중...</span>
+    </div>
+    <div id="phaser-canvas"></div>
+    <p style="color:#aaa; font-size:14px;">방향키(↑↓←→)로 내 네모를 움직여 보세요!</p>
+  </div>
+
 <script>
-  // 게임 화면 기본 설정
-  const config = {
-    type: Phaser.AUTO,
-    width: 800,           // 가로 크기
-    height: 600,          // 세로 크기
-    backgroundColor: '#2d2d44',
-    physics: {
-      default: 'arcade',  // 2D 충돌·중력 물리엔진 켜기
-      arcade: { gravity: { y: 0 } } // 탑다운 게임이라 중력은 0 (오비/점프맵은 800 정도)
-    },
-    scene: { preload, create, update }
-  };
+  const ROOM_PREFIX = 'lol-game-room-'; // 다른 게임과 코드가 겹치지 않게 붙이는 접두사
+  let peer = null;
+  let conn = null;
+  let isHost = false;
+  let roomCode = '';
 
-  let player;
-  let cursors;
+  // 게임 변수
+  let myPlayer, otherPlayer, cursors;
+  let lastSendTime = 0;
 
-  // 게임 시작!
-  const game = new Phaser.Game(config);
+  // 4자리 랜덤 방 코드 생성 (예: K7M2)
+  function makeCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let result = '';
+    for (let i = 0; i < 4; i++) {
+      result += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return result;
+  }
 
-  function preload() {
-    // 지금은 이미지 파일이 없으므로 비워둡니다.
+  // 상태 메시지 출력
+  function setStatus(msg) {
+    document.getElementById('status').innerText = msg;
+  }
+
+  // 1) 방 만들기 (호스트)
+  function createRoom() {
+    isHost = true;
+    roomCode = makeCode();
+    setStatus('방을 만드는 중...');
+
+    peer = new Peer(ROOM_PREFIX + roomCode);
+
+    peer.on('open', () => {
+      enterGameScreen();
+      document.getElementById('conn-state').innerText = '친구에게 방 코드를 알려주세요!';
+    });
+
+    peer.on('connection', (connection) => {
+      conn = connection;
+      setupConnection();
+    });
+
+    peer.on('error', (err) => {
+      setStatus('오류 발생: ' + err.type + ' (다시 시도해 주세요)');
+    });
+  }
+
+  // 2) 방 입장하기 (게스트)
+  function joinRoom() {
+    const input = document.getElementById('codeInput').value.trim().toUpperCase();
+    if (!input) {
+      setStatus('방 코드를 먼저 입력해 주세요.');
+      return;
+    }
+
+    isHost = false;
+    roomCode = input;
+    setStatus(roomCode + ' 방에 연결 중...');
+
+    peer = new Peer();
+
+    peer.on('open', () => {
+      conn = peer.connect(ROOM_PREFIX + roomCode);
+      setupConnection();
+    });
+
+    peer.on('error', (err) => {
+      setStatus('방에 연결할 수 없습니다. 코드를 확인하세요.');
+    });
+  }
+
+  // 3) 연결 성공 시 데이터 주고받기 설정
+  function setupConnection() {
+    conn.on('open', () => {
+      enterGameScreen();
+      document.getElementById('conn-state').innerText = '🟢 상대방 연결됨!';
+      document.getElementById('conn-state').style.color = '#00ff88';
+    });
+
+    // 상대방 좌표(x, y) 받기
+    conn.on('data', (data) => {
+      if (otherPlayer && data.type === 'move') {
+        otherPlayer.x = data.x;
+        otherPlayer.y = data.y;
+      }
+    });
+
+    conn.on('close', () => {
+      document.getElementById('conn-state').innerText = '🔴 상대방이 나갔습니다.';
+      document.getElementById('conn-state').style.color = '#ff5555';
+    });
+  }
+
+  // 로비 숨기고 게임 화면 켜기
+  let gameStarted = false;
+  function enterGameScreen() {
+    if (gameStarted) return;
+    gameStarted = true;
+
+    document.getElementById('lobby').style.display = 'none';
+    document.getElementById('game-container').style.display = 'block';
+    document.getElementById('room-code-display').innerText = roomCode;
+
+    startPhaser();
+  }
+
+  // 4) Phaser 2D 게임 시작
+  function startPhaser() {
+    const config = {
+      type: Phaser.AUTO,
+      width: 720,
+      height: 480,
+      parent: 'phaser-canvas',
+      backgroundColor: '#2d2d44',
+      physics: {
+        default: 'arcade',
+        arcade: { gravity: { y: 0 } }
+      },
+      scene: { create, update }
+    };
+    new Phaser.Game(config);
   }
 
   function create() {
-    // 안내 문구 출력
-    this.add.text(20, 20, '방향키(↑↓←→)로 네모를 움직여 보세요!', { fontSize: '20px', fill: '#ffffff' });
+    // 호스트는 초록 네모(왼쪽), 게스트는 파란 네모(오른쪽)
+    const myColor = isHost ? 0x00ff88 : 0x58a6ff;
+    const otherColor = isHost ? 0x58a6ff : 0x00ff88;
+    const startX = isHost ? 200 : 520;
+    const otherStartX = isHost ? 520 : 200;
 
-    // 초록색 네모 캐릭터 생성 (x: 400, y: 300, 크기: 40x40)
-    const rect = this.add.rectangle(400, 300, 40, 40, 0x00ff88);
-    
-    // 네모에 물리 엔진(움직임, 벽 막힘) 적용
-    this.physics.add.existing(rect);
-    rect.body.setCollideWorldBounds(true); // 화면 밖으로 못 나가게 막기
-    player = rect;
+    // 내 캐릭터 생성
+    myPlayer = this.add.rectangle(startX, 240, 40, 40, myColor);
+    this.physics.add.existing(myPlayer);
+    myPlayer.body.setCollideWorldBounds(true);
 
-    // 키보드 방향키 입력 받기 준비
+    // 상대 캐릭터 생성
+    otherPlayer = this.add.rectangle(otherStartX, 240, 40, 40, otherColor);
+
     cursors = this.input.keyboard.createCursorKeys();
   }
 
-  function update() {
-    const speed = 300;
-    player.body.setVelocity(0); // 키를 안 누르면 멈춤
+  function update(time) {
+    if (!myPlayer) return;
 
-    if (cursors.left.isDown) player.body.setVelocityX(-speed);
-    else if (cursors.right.isDown) player.body.setVelocityX(speed);
+    const speed = 280;
+    myPlayer.body.setVelocity(0);
 
-    if (cursors.up.isDown) player.body.setVelocityY(-speed);
-    else if (cursors.down.isDown) player.body.setVelocityY(speed);
+    if (cursors.left.isDown) myPlayer.body.setVelocityX(-speed);
+    else if (cursors.right.isDown) myPlayer.body.setVelocityX(speed);
+
+    if (cursors.up.isDown) myPlayer.body.setVelocityY(-speed);
+    else if (cursors.down.isDown) myPlayer.body.setVelocityY(speed);
+
+    // 0.03초(30ms)마다 내 좌표를 상대방에게 전송
+    if (conn && conn.open && time - lastSendTime > 30) {
+      lastSendTime = time;
+      conn.send({
+        type: 'move',
+        x: Math.round(myPlayer.x),
+        y: Math.round(myPlayer.y)
+      });
+    }
   }
 </script>
-
 </body>
 </html>
+
