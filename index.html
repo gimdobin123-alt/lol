@@ -2,10 +2,8 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <title>2D 멀티플레이어 실험실</title>
-  <!-- Phaser 3 게임 엔진 -->
+  <title>2D 에픽 미니게임즈 - 게임 루프 테스트</title>
   <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
-  <!-- PeerJS (서버 없이 방 코드로 직접 연결) -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     body {
@@ -14,7 +12,7 @@
       flex-direction: column;
       justify-content: center;
       align-items: center;
-      height: 100vh;
+      min-height: 100vh;
       background: #181825;
       color: #ffffff;
       font-family: 'Malgun Gothic', sans-serif;
@@ -44,6 +42,7 @@
       background: #5865f2;
       color: white;
     }
+    button.secondary:hover { background: #4752c4; }
     input {
       width: calc(100% - 20px);
       padding: 10px;
@@ -62,58 +61,190 @@
       min-height: 20px;
     }
     #game-container {
-      display: none; /* 방에 입장하면 보임 */
+      display: none;
       text-align: center;
+      width: 720px;
     }
     #room-banner {
-      margin-bottom: 10px;
-      font-size: 18px;
+      margin-bottom: 8px;
+      font-size: 15px;
       background: #252538;
-      padding: 8px 18px;
+      padding: 8px 16px;
       border-radius: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
     }
     #room-code-display {
       color: #00ff88;
       font-weight: bold;
       letter-spacing: 2px;
-      font-size: 22px;
+      font-size: 18px;
+    }
+    #phase-bar {
+      margin-bottom: 8px;
+      background: #1f1f30;
+      border: 1px solid #3c3c5c;
+      border-radius: 8px;
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 15px;
+      font-weight: bold;
+    }
+    #phase-badge {
+      color: #ffd166;
+    }
+    #stage {
+      position: relative;
+      width: 720px;
+      height: 480px;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    #center-overlay {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      background: rgba(15, 15, 25, 0.55);
+      pointer-events: none;
+    }
+    #overlay-title {
+      font-size: 28px;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+    #overlay-sub {
+      font-size: 18px;
+      color: #d7e3fc;
+      margin-bottom: 12px;
+    }
+    #overlay-timer {
+      font-size: 56px;
+      font-weight: bold;
+      color: #ffd166;
+      line-height: 1;
+    }
+    #lobby-bar {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      background: rgba(20, 20, 35, 0.8);
+      padding: 12px 20px;
+      border-radius: 10px;
+      border: 1px solid #44446a;
+    }
+    #start-btn {
+      width: 200px;
+      margin-top: 0;
+    }
+    #lobby-hint {
+      font-size: 13px;
+      color: #cbd5e1;
     }
   </style>
 </head>
 <body>
 
-  <!-- 1. 로비 화면 (방 만들기 / 방 코드 입력) -->
+  <!-- 1. 입장 전 로비 -->
   <div id="lobby">
-    <h2>🎮 2D 멀티 실험실</h2>
-    <button onclick="createRoom()">방 만들기 (호스트)</button>
+    <h2>🎮 에픽 미니게임즈 실험실</h2>
+    <button onclick="createRoom()">방 만들기 (방장)</button>
     <hr style="border-color: #3e3e5e; margin: 20px 0;">
     <input type="text" id="codeInput" placeholder="방 코드 입력 (예: A1B2)" maxlength="6">
     <button class="secondary" onclick="joinRoom()">방 입장하기</button>
     <div id="status"></div>
   </div>
 
-  <!-- 2. 게임 화면 (입장 후 표시) -->
+  <!-- 2. 방 입장 후 게임 화면 -->
   <div id="game-container">
     <div id="room-banner">
-      방 코드: <span id="room-code-display">----</span> |
+      <span>방 코드: <span id="room-code-display">----</span> (<span id="role-label">-</span>)</span>
       <span id="conn-state">상대방 기다리는 중...</span>
     </div>
-    <div id="phaser-canvas"></div>
-    <p style="color:#aaa; font-size:14px;">방향키(↑↓←→)로 내 네모를 움직여 보세요!</p>
+
+    <div id="phase-bar">
+      <span id="phase-badge">현재 단계: 로비 (대기)</span>
+      <span id="round-label">라운드: 0</span>
+      <span id="timer-label">남은 시간: -</span>
+    </div>
+
+    <div id="stage">
+      <div id="phaser-canvas"></div>
+
+      <!-- 예고(3초) / 결과(4초) 중앙 안내판 -->
+      <div id="center-overlay">
+        <div id="overlay-title"></div>
+        <div id="overlay-sub"></div>
+        <div id="overlay-timer"></div>
+      </div>
+
+      <!-- 로비 하단 시작 바 -->
+      <div id="lobby-bar">
+        <button id="start-btn" onclick="startRound()">라운드 시작</button>
+        <div id="lobby-hint"></div>
+      </div>
+    </div>
+
+    <p style="color:#aaa; font-size:13px; margin-top:8px;">
+      방향키(↑↓←→) 또는 WASD로 이동 (로비·미니게임 단계에서만 이동 가능)
+    </p>
   </div>
 
 <script>
-  const ROOM_PREFIX = 'lol-game-room-'; // 다른 게임과 코드가 겹치지 않게 붙이는 접두사
+  const ROOM_PREFIX = 'lol-game-room-';
+
+  // 단계별 지속 시간 (밀리초)
+  const PHASE_DURATIONS = {
+    INTRO: 3000,    // 예고 3초
+    PLAYING: 20000, // 미니게임 20초
+    RESULT: 4000    // 결과 4초
+  };
+
+  // 단계별 화면 설정
+  const PHASE_META = {
+    LOBBY:   { label: '로비 (대기)',   bg: '#2d2d44' },
+    INTRO:   { label: '예고',          bg: '#3b3054' },
+    PLAYING: { label: '미니게임 진행', bg: '#20383a' },
+    RESULT:  { label: '결과',          bg: '#402c32' }
+  };
+
+  // 네트워크 상태
   let peer = null;
   let conn = null;
   let isHost = false;
+  let isPeerConnected = false;
   let roomCode = '';
 
-  // 게임 변수
-  let myPlayer, otherPlayer, cursors;
+  // 게임 루프 상태 (방장이 원본 관리, 참가자는 수신해서 표시)
+  let gameState = {
+    phase: 'LOBBY',
+    remaining: 0,
+    round: 0,
+    minigameName: '테스트 미니게임 (빈 껍데기)'
+  };
+  let phaseEndTime = 0;
+  let hostLoopTimer = null;
+
+  // Phaser 변수
+  let gameStarted = false;
+  let phaserScene = null;
+  let myPlayer = null;
+  let otherPlayer = null;
+  let cursors = null;
+  let wasd = null;
   let lastSendTime = 0;
 
-  // 4자리 랜덤 방 코드 생성 (예: K7M2)
   function makeCode() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let result = '';
@@ -123,13 +254,24 @@
     return result;
   }
 
-  // 상태 메시지 출력
   function setStatus(msg) {
     document.getElementById('status').innerText = msg;
   }
 
-  // 1) 방 만들기 (호스트)
+  function resetPeer() {
+    if (conn) {
+      conn.close();
+      conn = null;
+    }
+    if (peer) {
+      peer.destroy();
+      peer = null;
+    }
+  }
+
+  // 1) 방 만들기 (방장)
   function createRoom() {
+    resetPeer();
     isHost = true;
     roomCode = makeCode();
     setStatus('방을 만드는 중...');
@@ -138,20 +280,24 @@
 
     peer.on('open', () => {
       enterGameScreen();
-      document.getElementById('conn-state').innerText = '친구에게 방 코드를 알려주세요!';
+      document.getElementById('conn-state').innerText = '친구 대기 중... (혼자 테스트 가능)';
+      document.getElementById('conn-state').style.color = '#ffd166';
+      startHostLoopTimer();
     });
 
     peer.on('connection', (connection) => {
+      // 이 단계는 1:1 기준 (새 연결이 오면 기존 연결 교체)
+      if (conn && conn.open) conn.close();
       conn = connection;
       setupConnection();
     });
 
     peer.on('error', (err) => {
-      setStatus('오류 발생: ' + err.type + ' (다시 시도해 주세요)');
+      setStatus('오류 발생: ' + err.type + ' (다시 눌러주세요)');
     });
   }
 
-  // 2) 방 입장하기 (게스트)
+  // 2) 방 입장하기 (참가자)
   function joinRoom() {
     const input = document.getElementById('codeInput').value.trim().toUpperCase();
     if (!input) {
@@ -159,6 +305,7 @@
       return;
     }
 
+    resetPeer();
     isHost = false;
     roomCode = input;
     setStatus(roomCode + ' 방에 연결 중...');
@@ -171,34 +318,171 @@
     });
 
     peer.on('error', (err) => {
-      setStatus('방에 연결할 수 없습니다. 코드를 확인하세요.');
+      setStatus('방에 연결할 수 없습니다. (' + err.type + ') 코드를 확인하세요.');
     });
   }
 
-  // 3) 연결 성공 시 데이터 주고받기 설정
+  // 3) P2P 연결 이벤트
   function setupConnection() {
-    conn.on('open', () => {
+    const onOpen = () => {
+      isPeerConnected = true;
       enterGameScreen();
       document.getElementById('conn-state').innerText = '🟢 상대방 연결됨!';
       document.getElementById('conn-state').style.color = '#00ff88';
-    });
+      if (otherPlayer) otherPlayer.setVisible(true);
 
-    // 상대방 좌표(x, y) 받기
+      // 방장은 들어온 참가자에게 현재 단계/시간을 즉시 동기화
+      if (isHost) {
+        sendState();
+      }
+      sendMyPosition();
+    };
+
+    if (conn.open) onOpen();
+    else conn.on('open', onOpen);
+
     conn.on('data', (data) => {
-      if (otherPlayer && data.type === 'move') {
+      if (data.type === 'move' && otherPlayer) {
         otherPlayer.x = data.x;
         otherPlayer.y = data.y;
+      } else if (data.type === 'state' && !isHost) {
+        applyIncomingState(data);
       }
     });
 
     conn.on('close', () => {
-      document.getElementById('conn-state').innerText = '🔴 상대방이 나갔습니다.';
+      isPeerConnected = false;
+      if (otherPlayer) otherPlayer.setVisible(false);
+      document.getElementById('conn-state').innerText = isHost
+        ? '🔴 참가자가 나갔습니다.'
+        : '🔴 방장 연결이 끊어졌습니다.';
       document.getElementById('conn-state').style.color = '#ff5555';
+
+      // 참가자는 방장이 나가면 안내 멈춤 방지를 위해 로비로 복귀
+      if (!isHost) {
+        gameState.phase = 'LOBBY';
+        gameState.remaining = 0;
+        renderGameState();
+      }
     });
   }
 
-  // 로비 숨기고 게임 화면 켜기
-  let gameStarted = false;
+  // 방장이 현재 상태를 참가자에게 전송
+  function sendState() {
+    if (!isHost || !conn || !conn.open) return;
+    conn.send({
+      type: 'state',
+      phase: gameState.phase,
+      remaining: gameState.remaining,
+      round: gameState.round,
+      minigameName: gameState.minigameName
+    });
+  }
+
+  // 참가자가 상태 신호를 받았을 때 적용
+  function applyIncomingState(data) {
+    const prevPhase = gameState.phase;
+    gameState.phase = data.phase;
+    gameState.remaining = data.remaining;
+    gameState.round = data.round;
+    gameState.minigameName = data.minigameName;
+
+    if (prevPhase !== gameState.phase && (gameState.phase === 'INTRO' || gameState.phase === 'LOBBY')) {
+      resetMyPosition();
+    }
+    renderGameState();
+  }
+
+  // 방장 전용: 단계 전환 함수
+  function setHostPhase(nextPhase, durationMs, roundNumber) {
+    gameState.phase = nextPhase;
+    gameState.round = roundNumber;
+    gameState.remaining = durationMs > 0 ? Math.ceil(durationMs / 1000) : 0;
+    phaseEndTime = durationMs > 0 ? Date.now() + durationMs : 0;
+
+    if (nextPhase === 'INTRO' || nextPhase === 'LOBBY') {
+      resetMyPosition();
+    }
+    renderGameState();
+    sendState();
+  }
+
+  // 방장 전용: "라운드 시작" 버튼 클릭
+  function startRound() {
+    if (!isHost || gameState.phase !== 'LOBBY') return;
+    setHostPhase('INTRO', PHASE_DURATIONS.INTRO, gameState.round + 1);
+  }
+
+  // 방장 전용: Date.now() 기반 루프 타이머 (탭 지연에도 시간이 맞도록 설계)
+  function startHostLoopTimer() {
+    if (hostLoopTimer) clearInterval(hostLoopTimer);
+    hostLoopTimer = setInterval(() => {
+      if (!isHost || gameState.phase === 'LOBBY') return;
+
+      const leftMs = phaseEndTime - Date.now();
+      const leftSec = Math.max(0, Math.ceil(leftMs / 1000));
+
+      if (leftMs <= 0) {
+        if (gameState.phase === 'INTRO') {
+          setHostPhase('PLAYING', PHASE_DURATIONS.PLAYING, gameState.round);
+        } else if (gameState.phase === 'PLAYING') {
+          setHostPhase('RESULT', PHASE_DURATIONS.RESULT, gameState.round);
+        } else if (gameState.phase === 'RESULT') {
+          setHostPhase('LOBBY', 0, gameState.round);
+        }
+      } else if (leftSec !== gameState.remaining) {
+        gameState.remaining = leftSec;
+        renderGameState();
+        sendState();
+      }
+    }, 150);
+  }
+
+  // 현재 gameState를 화면(UI + 배경색)에 반영
+  function renderGameState() {
+    const meta = PHASE_META[gameState.phase];
+    document.getElementById('phase-badge').innerText = `현재 단계: ${meta.label}`;
+    document.getElementById('round-label').innerText = `라운드: ${gameState.round}`;
+    document.getElementById('timer-label').innerText =
+      gameState.phase === 'LOBBY' ? '남은 시간: -' : `남은 시간: ${gameState.remaining}초`;
+
+    if (phaserScene) {
+      phaserScene.cameras.main.setBackgroundColor(meta.bg);
+    }
+
+    const overlay = document.getElementById('center-overlay');
+    const title = document.getElementById('overlay-title');
+    const sub = document.getElementById('overlay-sub');
+    const timer = document.getElementById('overlay-timer');
+    const lobbyBar = document.getElementById('lobby-bar');
+    const startBtn = document.getElementById('start-btn');
+    const lobbyHint = document.getElementById('lobby-hint');
+
+    if (gameState.phase === 'LOBBY') {
+      overlay.style.display = 'none';
+      lobbyBar.style.display = 'flex';
+      startBtn.style.display = isHost ? 'block' : 'none';
+      lobbyHint.innerText = isHost
+        ? '버튼을 누르면 [예고 3초 → 미니게임 20초 → 결과 4초 → 로비]가 실행됩니다.'
+        : '방장이 다음 라운드를 시작하길 기다리는 중...';
+    } else if (gameState.phase === 'INTRO') {
+      lobbyBar.style.display = 'none';
+      overlay.style.display = 'flex';
+      title.innerText = `📢 라운드 ${gameState.round} 예고`;
+      sub.innerText = `다음 게임: ${gameState.minigameName}`;
+      timer.innerText = gameState.remaining;
+    } else if (gameState.phase === 'PLAYING') {
+      lobbyBar.style.display = 'none';
+      overlay.style.display = 'none';
+    } else if (gameState.phase === 'RESULT') {
+      lobbyBar.style.display = 'none';
+      overlay.style.display = 'flex';
+      title.innerText = `🏁 라운드 ${gameState.round} 결과`;
+      sub.innerText = '(다음 단계에서 여기에 승자/생존자/코인을 표시합니다)';
+      timer.innerText = `${gameState.remaining}초 후 로비`;
+    }
+  }
+
   function enterGameScreen() {
     if (gameStarted) return;
     gameStarted = true;
@@ -206,18 +490,41 @@
     document.getElementById('lobby').style.display = 'none';
     document.getElementById('game-container').style.display = 'block';
     document.getElementById('room-code-display').innerText = roomCode;
+    document.getElementById('role-label').innerText = isHost ? '방장' : '참가자';
 
+    renderGameState();
     startPhaser();
   }
 
-  // 4) Phaser 2D 게임 시작
+  function getMySpawn() {
+    return isHost ? { x: 200, y: 240 } : { x: 520, y: 240 };
+  }
+
+  function sendMyPosition() {
+    if (!myPlayer || !conn || !conn.open) return;
+    conn.send({
+      type: 'move',
+      x: Math.round(myPlayer.x),
+      y: Math.round(myPlayer.y)
+    });
+  }
+
+  function resetMyPosition() {
+    if (!myPlayer) return;
+    const spawn = getMySpawn();
+    myPlayer.setPosition(spawn.x, spawn.y);
+    myPlayer.body.setVelocity(0, 0);
+    sendMyPosition();
+  }
+
+  // 4) Phaser 2D 실행
   function startPhaser() {
     const config = {
       type: Phaser.AUTO,
       width: 720,
       height: 480,
       parent: 'phaser-canvas',
-      backgroundColor: '#2d2d44',
+      backgroundColor: PHASE_META[gameState.phase].bg,
       physics: {
         default: 'arcade',
         arcade: { gravity: { y: 0 } }
@@ -228,46 +535,59 @@
   }
 
   function create() {
-    // 호스트는 초록 네모(왼쪽), 게스트는 파란 네모(오른쪽)
+    phaserScene = this;
+    this.cameras.main.setBackgroundColor(PHASE_META[gameState.phase].bg);
+
     const myColor = isHost ? 0x00ff88 : 0x58a6ff;
     const otherColor = isHost ? 0x58a6ff : 0x00ff88;
-    const startX = isHost ? 200 : 520;
-    const otherStartX = isHost ? 520 : 200;
+    const mySpawn = getMySpawn();
+    const otherSpawn = isHost ? { x: 520, y: 240 } : { x: 200, y: 240 };
 
-    // 내 캐릭터 생성
-    myPlayer = this.add.rectangle(startX, 240, 40, 40, myColor);
+    myPlayer = this.add.rectangle(mySpawn.x, mySpawn.y, 40, 40, myColor);
     this.physics.add.existing(myPlayer);
     myPlayer.body.setCollideWorldBounds(true);
 
-    // 상대 캐릭터 생성
-    otherPlayer = this.add.rectangle(otherStartX, 240, 40, 40, otherColor);
+    otherPlayer = this.add.rectangle(otherSpawn.x, otherSpawn.y, 40, 40, otherColor);
+    otherPlayer.setVisible(isPeerConnected);
 
     cursors = this.input.keyboard.createCursorKeys();
+    wasd = this.input.keyboard.addKeys({
+      up: Phaser.Input.Keyboard.KeyCodes.W,
+      down: Phaser.Input.Keyboard.KeyCodes.S,
+      left: Phaser.Input.Keyboard.KeyCodes.A,
+      right: Phaser.Input.Keyboard.KeyCodes.D
+    });
   }
 
   function update(time) {
     if (!myPlayer) return;
 
     const speed = 280;
-    myPlayer.body.setVelocity(0);
+    const canMove = gameState.phase === 'LOBBY' || gameState.phase === 'PLAYING';
 
-    if (cursors.left.isDown) myPlayer.body.setVelocityX(-speed);
-    else if (cursors.right.isDown) myPlayer.body.setVelocityX(speed);
+    if (!canMove) {
+      myPlayer.body.setVelocity(0, 0);
+    } else {
+      let vx = 0;
+      let vy = 0;
+      if (cursors.left.isDown || wasd.left.isDown) vx -= 1;
+      if (cursors.right.isDown || wasd.right.isDown) vx += 1;
+      if (cursors.up.isDown || wasd.up.isDown) vy -= 1;
+      if (cursors.down.isDown || wasd.down.isDown) vy += 1;
 
-    if (cursors.up.isDown) myPlayer.body.setVelocityY(-speed);
-    else if (cursors.down.isDown) myPlayer.body.setVelocityY(speed);
+      if (vx !== 0 || vy !== 0) {
+        myPlayer.body.setVelocity(vx, vy);
+        myPlayer.body.velocity.normalize().scale(speed);
+      } else {
+        myPlayer.body.setVelocity(0, 0);
+      }
+    }
 
-    // 0.03초(30ms)마다 내 좌표를 상대방에게 전송
-    if (conn && conn.open && time - lastSendTime > 30) {
+    if (conn && conn.open && time - lastSendTime > 50) {
       lastSendTime = time;
-      conn.send({
-        type: 'move',
-        x: Math.round(myPlayer.x),
-        y: Math.round(myPlayer.y)
-      });
+      sendMyPosition();
     }
   }
 </script>
 </body>
 </html>
-
