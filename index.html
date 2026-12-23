@@ -6,6 +6,7 @@
   <script src="https://cdn.jsdelivr.net/npm/phaser@3/dist/phaser.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="games/hexagon-heat.js?v=6"></script>
+  <script src="games/meteor-dodge.js?v=1"></script>
   <style>
     :root, [data-theme="light"] {
       --bg-page: #f1f5f9;
@@ -568,6 +569,7 @@
   <div id="lobby">
     <h2>🎮 에픽 미니게임즈 실험실</h2>
     <button id="solo-test-btn" class="solo">🌋 Hexagon Heat 혼자 플레이</button>
+    <button id="solo-meteor-btn" class="solo" style="margin-top:8px; background:#ef4444; color:#fff;">☄️ Meteor Dodge 맵 혼자 보기</button>
     <hr class="divider">
     <button id="create-room-btn">방 만들기 (방장 · 최대 6명)</button>
     <input type="text" id="codeInput" placeholder="방 코드 입력 (예: A1B2)" maxlength="6">
@@ -616,6 +618,7 @@
       <div id="lobby-bar">
         <button id="start-btn" class="bar-btn">룰렛 돌리기</button>
         <button id="quick-hex-btn" class="bar-btn quick-hex">🌋 Hexagon Heat 바로 시작</button>
+        <button id="quick-meteor-btn" class="bar-btn" style="background:#ef4444; color:#fff;">☄️ Meteor Dodge 바로 시작</button>
         <div id="lobby-hint"></div>
       </div>
     </div>
@@ -643,13 +646,13 @@
     {
       id: 'item2',
       gameKey: 'meteorDodge',
-      name: '항목 2 (준비 중)',
-      badge: '2',
-      subLabel: 'COMING SOON',
+      name: 'Meteor Dodge',
+      badge: '☄️',
+      subLabel: 'SURVIVAL',
       image: '',
-      playDurationMs: 20000,
-      fallbackBg: 'linear-gradient(135deg, #fb923c, #e11d48)',
-      description: '아직 준비 중인 미니게임입니다. (games/meteor-dodge.js 구현 예정)'
+      playDurationMs: 25000,
+      fallbackBg: 'linear-gradient(135deg, #f97316, #b91c1c)',
+      description: '바닥의 검은 그림자를 피해 운석을 피하며 끝까지 살아남으세요! (맞으면 즉시 탈락)'
     },
     {
       id: 'item3',
@@ -1317,6 +1320,7 @@
 
   let isHost = false;
   let isSoloHexTest = false;
+  let soloGameKey = 'hexagonHeat';
   let isPeerConnected = false;
   let roomCode = '';
   let roomFullRejected = false;
@@ -1522,7 +1526,9 @@
   }
 
   function getGameModuleForPhase(phase, minigameIndex) {
-    if (isSoloHexTest) return window.Games.hexagonHeat;
+    if (isSoloHexTest) {
+      return (window.Games && window.Games[soloGameKey]) || window.Games.hexagonHeat;
+    }
     if (phase === 'PLAYING' || phase === 'RESULT') {
       const picked = MINIGAMES[minigameIndex];
       if (picked && window.Games && window.Games[picked.gameKey]) {
@@ -1532,6 +1538,7 @@
     }
     return lobbyGame;
   }
+
 
   function switchGame(nextGame, forceReset = false) {
     if (!nextGame) return;
@@ -1765,8 +1772,13 @@
   }
 
   // 0) Hexagon Heat 혼자 플레이
-  function startSoloTest() {
+  function startSoloTest(gameKey = 'hexagonHeat') {
     if (!ensureDependencies(false)) return;
+    if (!window.Games || !window.Games[gameKey]) {
+      setStatus(`games/${gameKey === 'meteorDodge' ? 'meteor-dodge' : 'hexagon-heat'}.js를 불러오지 못했습니다.`);
+      return;
+    }
+    soloGameKey = gameKey;
     resetPeer();
     clearRemotePlayers(true);
     stopRoulette();
@@ -1782,13 +1794,13 @@
     myLabel = '나';
     rouletteSpinId = 0;
     myShirtColor = randomShirtColor();
-    activeGame = window.Games.hexagonHeat;
+    activeGame = window.Games[gameKey];
     gameState = {
       phase: 'LOBBY',
       remaining: 0,
       round: 0,
-      minigameIndex: 0,
-      minigameName: MINIGAMES[0].name,
+      minigameIndex: gameKey === 'meteorDodge' ? 1 : 0,
+      minigameName: gameKey === 'meteorDodge' ? MINIGAMES[1].name : MINIGAMES[0].name,
       spinId: 0,
       targetCardIndex: ROULETTE_START_INDEX + 24,
       resultSummary: ''
@@ -1796,6 +1808,14 @@
 
     enterGameScreen();
     updateConnStateBanner();
+  }
+
+  function startMeteorDirectly() {
+    if (!isHost || isSoloHexTest || gameState.phase !== 'LOBBY') return;
+    gameState.minigameIndex = 1;
+    gameState.minigameName = MINIGAMES[1].name;
+    gameState.resultSummary = '';
+    setHostPhase('PLAYING', MINIGAMES[1].playDurationMs || 25000, gameState.round + 1);
   }
 
   // 1) 방 만들기 (방장 · 최대 6명)
@@ -2668,6 +2688,14 @@
   document.getElementById('solo-test-btn').addEventListener('click', (e) => {
     e.target.blur();
     startSoloTest();
+  });
+    document.getElementById('solo-meteor-btn').addEventListener('click', (e) => {
+    e.target.blur();
+    startSoloTest('meteorDodge');
+  });
+  document.getElementById('quick-meteor-btn').addEventListener('click', (e) => {
+    e.target.blur();
+    startMeteorDirectly();
   });
   document.getElementById('create-room-btn').addEventListener('click', (e) => {
     e.target.blur();
