@@ -1143,6 +1143,29 @@
 
     return fallback;
   }
+  function spawnMeteorEntity(data) {
+    const seed = typeof data.seed === 'number' ? data.seed : Math.random() * 1000;
+    const verts = [];
+    const vertCount = 9;
+    for (let i = 0; i < vertCount; i++) {
+      const a = (i * Math.PI * 2) / vertCount;
+      const noise = 0.8 + 0.32 * Math.abs(Math.sin(seed + i * 2.31));
+      verts.push({ ang: a, k: noise });
+    }
+    meteors.push({
+      id: data.id || meteorSeq++,
+      wx: data.wx,
+      wy: data.wy,
+      r: data.r,
+      elapsedMs: 0,
+      durationMs: data.durationMs || 1200,
+      fallMs: Math.min(data.fallMs || METEOR_FALL_MS, (data.durationMs || 1200) * 0.65),
+      rot: seed % (Math.PI * 2),
+      rotSpeed: (seed % 2 > 1 ? 1 : -1) * (4.5 + (seed % 3.5)),
+      verts,
+      whistled: false
+    });
+  }
 
   function authoritySpawnOne(allowTarget = true) {
     const remainMs = SURVIVE_DURATION_MS - surviveElapsedMs;
