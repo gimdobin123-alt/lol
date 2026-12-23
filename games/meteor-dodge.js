@@ -1141,6 +1141,16 @@
   }
 
   function updateMeteors(dt, dtMs) {
+    for (let i = meteors.length - 1; i >= 0; i--) {
+  const m = meteors[i];
+  if (!m) {
+    meteors.splice(i, 1);
+    continue;
+  }
+  m.elapsedMs += dtMs;
+  ...
+}
+
     // 오래된 스폰 기록 정리
     for (let i = recentSpawns.length - 1; i >= 0; i--) {
       if (surviveElapsedMs - recentSpawns[i].atMs > 450) {
