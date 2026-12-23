@@ -33,7 +33,7 @@
   const MATCH_OVER_DELAY_MS = 3000;
   const METEOR_FALL_MS = 420;     // 운석 본체가 하늘에서 내리꽂히는 구간
   const METEOR_HIT_RATIO = 0.85;  // 그림자 가장자리 15%는 봐주는 공정한 히트박스
-  const MAX_SCORCH_MARKS = 22;
+  const MAX_SCORCH_MARKS = 28;
 
   const BEST_TIME_KEY = 'meteor-dodge-best-time';
   const CLEAR_COUNT_KEY = 'meteor-dodge-clears';
@@ -129,6 +129,8 @@
   let soundEnabled = true;
   let lastImpactSfxMs = -Infinity;
   let lastWhistleSfxMs = -Infinity;
+  let lastShakeMs = -Infinity;
+
 
   function ensureAudio() {
     if (!soundEnabled) return null;
@@ -826,7 +828,7 @@
     const p = worldToScreen(wx, wy, 0);
 
     // 그을음 자국 기록
-    scorchMarks.push({ wx, wy, r: radius * 0.92, age: 0, maxAge: 2.3 });
+    scorchMarks.push({ wx, wy, r: radius * 0.92, age: 0, maxAge: 1.65 });
     if (scorchMarks.length > MAX_SCORCH_MARKS) scorchMarks.shift();
 
     // 착탄 파동 링
@@ -852,7 +854,7 @@
     });
 
     // 용암 불꽃 파편
-    const count = isPlayerKill ? 18 : 11;
+    const count = isPlayerKill ? 18 : 8;
     for (let i = 0; i < count; i++) {
       const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
       const spd = (isPlayerKill ? 90 : 65) + Math.random() * 125;
@@ -870,7 +872,7 @@
     }
 
     // 검은 연기 구름
-    const smokeCount = isPlayerKill ? 5 : 3;
+    const smokeCount = isPlayerKill ? 5 : 2;
     for (let i = 0; i < smokeCount; i++) {
       const puff = scene.add.circle(
         p.x + (Math.random() - 0.5) * radius * 0.65,
@@ -890,10 +892,13 @@
     }
 
     if (scene.cameras && scene.cameras.main) {
+      const now = performance.now();
       if (isPlayerKill) {
+        lastShakeMs = now;
         scene.cameras.main.shake(200, 0.011);
-      } else {
-        scene.cameras.main.shake(90, Math.min(0.007, 0.002 + radius * 0.00007));
+      } else if (now - lastShakeMs >= 160) {
+        lastShakeMs = now;
+        scene.cameras.main.shake(80, Math.min(0.0045, 0.0018 + radius * 0.00003));
       }
     }
   }
