@@ -1,3 +1,76 @@
+  function getDifficultyParams(elapsedMs) {
+    if (elapsedMs < 8000) {
+      const k = elapsedMs / 8000;
+      return {
+        spawnIntervalMs: Math.round(620 - k * 160),
+        telegraphMs: Math.round(1300 - k * 120),
+        minR: 54,
+        maxR: 72,
+        targetChance: 0.32,
+        doubleChance: 0.35 + k * 0.25,
+        tripleChance: 0
+      };
+    }
+    if (elapsedMs < 17000) {
+      const k = (elapsedMs - 8000) / 9000;
+      return {
+        spawnIntervalMs: Math.round(420 - k * 120),
+        telegraphMs: Math.round(1180 - k * 120),
+        minR: 60,
+        maxR: 84,
+        targetChance: 0.42,
+        doubleChance: 0.50,
+        tripleChance: 0.15 + k * 0.15
+      };
+    }
+    const k = Math.min(1, (elapsedMs - 17000) / 8000);
+    return {
+      spawnIntervalMs: Math.round(285 - k * 75),
+      telegraphMs: Math.round(1120 - k * 130),
+      minR: 66,
+      maxR: 92,
+      targetChance: 0.50,
+      doubleChance: 0.45,
+      tripleChance: 0.28 + k * 0.22
+    };
+  }
+
+  function pickMeteorPosition(radius) {
+    const alive = getAliveEntries();
+    const diff = getDifficultyParams(surviveElapsedMs);
+    const useTarget = alive.length > 0 && Math.random() < diff.targetChance;
+
+    const maxDist = WALK_R - radius * 0.25;
+    let best = { wx: 0, wy: 0 };
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      let wx = 0;
+      let wy = 0;
+      if (useTarget && attempt < 5) {
+        const target = alive[Math.floor(Math.random() * alive.length)];
+        const jitterR = 14 + Math.random() * 64;
+        const ang = Math.random() * Math.PI * 2;
+        wx = target.wx + Math.cos(ang) * jitterR;
+        wy = target.wy + Math.sin(ang) * jitterR;
+      } else {
+        const rr = Math.sqrt(Math.random()) * maxDist;
+        const ang = Math.random() * Math.PI * 2;
+        wx = Math.cos(ang) * rr;
+        wy = Math.sin(ang) * rr;
+      }
+
+      const clamped = clampToDodecagon(wx, wy, maxDist);
+      best = clamped;
+
+      const tooClose = recentSpawns.some((s) => {
+        const minGap = Math.max(62, ((s.r || radius) + radius) * 0.55);
+        return Math.hypot(s.wx - clamped.wx, s.wy - clamped.wy) < minGap;
+      });
+      if (!tooClose) break;
+    }
+
+    return best;
+  }
 (function () {
   'use strict';
 
@@ -944,33 +1017,36 @@
     if (elapsedMs < 8000) {
       const k = elapsedMs / 8000;
       return {
-        spawnIntervalMs: Math.round(950 - k * 230),
-        telegraphMs: Math.round(1350 - k * 100),
-        minR: 36,
-        maxR: 48,
-        targetChance: 0.16,
-        doubleChance: k > 0.75 ? 0.2 : 0
+        spawnIntervalMs: Math.round(620 - k * 160),
+        telegraphMs: Math.round(1300 - k * 120),
+        minR: 54,
+        maxR: 72,
+        targetChance: 0.32,
+        doubleChance: 0.35 + k * 0.25,
+        tripleChance: 0
       };
     }
     if (elapsedMs < 17000) {
       const k = (elapsedMs - 8000) / 9000;
       return {
-        spawnIntervalMs: Math.round(620 - k * 180),
+        spawnIntervalMs: Math.round(420 - k * 120),
         telegraphMs: Math.round(1180 - k * 120),
-        minR: 38,
-        maxR: 54,
-        targetChance: 0.30,
-        doubleChance: 0.25 + k * 0.1
+        minR: 60,
+        maxR: 84,
+        targetChance: 0.42,
+        doubleChance: 0.50,
+        tripleChance: 0.15 + k * 0.15
       };
     }
     const k = Math.min(1, (elapsedMs - 17000) / 8000);
     return {
-      spawnIntervalMs: Math.round(390 - k * 115),
-      telegraphMs: Math.round(1080 - k * 130),
-      minR: 34,
-      maxR: 58,
-      targetChance: 0.40,
-      doubleChance: 0.35 + k * 0.12
+      spawnIntervalMs: Math.round(285 - k * 75),
+      telegraphMs: Math.round(1120 - k * 130),
+      minR: 66,
+      maxR: 92,
+      targetChance: 0.50,
+      doubleChance: 0.45,
+      tripleChance: 0.28 + k * 0.22
     };
   }
 
@@ -982,12 +1058,12 @@
     const maxDist = WALK_R - radius * 0.25;
     let best = { wx: 0, wy: 0 };
 
-    for (let attempt = 0; attempt < 6; attempt++) {
+    for (let attempt = 0; attempt < 8; attempt++) {
       let wx = 0;
       let wy = 0;
-      if (useTarget && attempt < 4) {
+      if (useTarget && attempt < 5) {
         const target = alive[Math.floor(Math.random() * alive.length)];
-        const jitterR = 14 + Math.random() * 58;
+        const jitterR = 14 + Math.random() * 64;
         const ang = Math.random() * Math.PI * 2;
         wx = target.wx + Math.cos(ang) * jitterR;
         wy = target.wy + Math.sin(ang) * jitterR;
@@ -1001,14 +1077,16 @@
       const clamped = clampToDodecagon(wx, wy, maxDist);
       best = clamped;
 
-      const tooClose = recentSpawns.some(
-        (s) => Math.hypot(s.wx - clamped.wx, s.wy - clamped.wy) < 52
-      );
+      const tooClose = recentSpawns.some((s) => {
+        const minGap = Math.max(62, ((s.r || radius) + radius) * 0.55);
+        return Math.hypot(s.wx - clamped.wx, s.wy - clamped.wy) < minGap;
+      });
       if (!tooClose) break;
     }
 
     return best;
   }
+
 
   function spawnMeteorEntity(data) {
     const seed = typeof data.seed === 'number' ? data.seed : Math.random() * 1000;
@@ -1053,7 +1131,8 @@
       seed: Math.round(Math.random() * 10000) / 10
     };
 
-    recentSpawns.push({ wx: payload.wx, wy: payload.wy, atMs: surviveElapsedMs });
+
+    recentSpawns.push({ wx: payload.wx, wy: payload.wy, r: payload.r, atMs: surviveElapsedMs });
     spawnMeteorEntity(payload);
 
     if (context && !context.isSoloMode && context.isHost && typeof context.sendGameEvent === 'function') {
@@ -1839,12 +1918,14 @@
           return;
         }
 
-        if (getAliveEntries().length > 0 && remainMs >= 950) {
-          spawnCooldownMs -= dtMs;
           if (spawnCooldownMs <= 0) {
             const diff = getDifficultyParams(surviveElapsedMs);
-            authoritySpawnOne();
-            if (Math.random() < diff.doubleChance) {
+            const roll = Math.random();
+            let burstCount = 1;
+            if (roll < diff.tripleChance) burstCount = 3;
+            else if (roll < diff.tripleChance + diff.doubleChance) burstCount = 2;
+
+            for (let k = 0; k < burstCount; k++) {
               authoritySpawnOne();
             }
             spawnCooldownMs = diff.spawnIntervalMs;
