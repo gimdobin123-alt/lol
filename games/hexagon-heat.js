@@ -1,286 +1,125 @@
-(function () {
-  'use strict';
+window.Games = window.Games || {};
 
-  window.Games = window.Games || {};
+window.Games.hexagonHeat = (function () {
+  // ===== 맵 & 물리 설정 =====
+  const CANVAS_W = 720;
+  const CANVAS_H = 480;
+  const CENTER_X = 360;
+  const CENTER_Y = 250;
 
-  const SQRT3 = Math.sqrt(3);
+  const HEX_R = 92;
+  const HEX_SY = 0.56;
+  const HEX_GAP = 8;
+  const HEX_LAND_MARGIN = 7;
+  const TILE_THICKNESS = 26;
+  const MAX_SINK_OFFSET = 44;
 
-  // ===== 사선 2.5D 육각 섬(Hexagon Heat) 좌표 · 물리 상수 =====
-  const ISLAND_ORIGIN_X = 360;
-  const ISLAND_ORIGIN_Y = 278; // 상단 깃발 배너 공간을 확보하기 위해 살짝 아래 배치
-  const SQUASH_Y = 0.56;
-  const HEX_R = 70;
-  const HEX_IN_R = HEX_R * SQRT3 / 2;
-  const HEX_GAP = 10;
-  const HEX_DIST = HEX_IN_R * 2 + HEX_GAP;
-  const HEX_ROW_Y = HEX_DIST * SQRT3 / 2;
-  const HEX_FOOT_PAD = 8;
-  const PILLAR_H = 40;         // z = 0 ~ -40 사이가 기둥 측면, -40 이하가 용암 수면
-  const SINK_DEPTH = 48;
+  const MOVE_SPEED = 225;
+  const JUMP_VEL = 395;
+  const GRAVITY = 1300;
+  const SLAM_MIN_WZ = 14;
+  const SLAM_HANG_SEC = 0.07;
+  const SLAM_VEL = -940;
 
-  const MOVE_SPEED = 235;
-  const JUMP_VEL = 420;
-  const GRAVITY = 1380;
-  const FALL_GRAVITY = 1120;
-  const COYOTE_TIME = 0.09;
-  const JUMP_BUFFER_TIME = 0.12;
-  const WORLD_LIMIT_X = 312;
-  const WORLD_LIMIT_Y = 225;
+  const SHOCKWAVE_RADIUS = 108;
+  const SHOCKWAVE_DURATION = 0.38;
+  const STUN_DURATION_MS = 1500;
+  const STUN_IMMUNITY_MS = 650;
+  const KNOCKBACK_SPEED = 145;
+  const FALL_DURATION_SEC = 0.72;
 
-  // ===== 엉덩이 찍기(Hip Drop) · 충격파 · 스턴 상수 =====
-  const SLAM_AIR_DELAY = 0.16;     // 점프 직후 광클 오발 방지
-  const SLAM_WINDUP = 0.09;        // 공중 회전 예고(손맛 + 회피 타이밍)
-  const SLAM_VEL = -780;           // 급하강 속도
-  const SLAM_RECOVER = 0.18;       // 착지 후 잠깐의 경직
-  const SLAM_COOLDOWN = 1.6;       // 엉덩이 찍기 재사용 대기
-  const SLAM_RADIUS = 74;          // 충격파 반경(바닥 원형 기준)
-  const STUN_DURATION = 1.5;       // 마리오 파티 감성 1.5초 스턴
-  const STUN_IMMUNE_TIME = 1.0;    // 스턴 해제 직후 무한 스턴 방지 면역
+  const ARENA_LEFT = 42;
+  const ARENA_RIGHT = 678;
+  const ARENA_TOP = 102;
+  const ARENA_BOTTOM = 422;
 
-  const BEST_WAVE_KEY = 'hex-heat-best-wave';
-
-  // 타일 정의 (2-3-2 pointy-top 배치 + 색 구분용 도형)
-  const HEX_TILE_DEFS = [
-    { id: 'red',    label: '빨강', symbol: 'circle',   wx: -HEX_DIST * 0.5, wy: -HEX_ROW_Y, color: 0xf43f5e, darkSymbol: false },
-    { id: 'yellow', label: '노랑', symbol: 'triangle', wx:  HEX_DIST * 0.5, wy: -HEX_ROW_Y, color: 0xfacc15, darkSymbol: true  },
-    { id: 'green',  label: '초록', symbol: 'square',   wx: -HEX_DIST,       wy: 0,          color: 0x22c55e, darkSymbol: false },
-    { id: 'white',  label: '흰색', symbol: 'star',     wx: 0,               wy: 0,          color: 0xf8fafc, darkSymbol: true  },
-    { id: 'blue',   label: '파랑', symbol: 'diamond',  wx:  HEX_DIST,       wy: 0,          color: 0x3b82f6, darkSymbol: false },
-    { id: 'pink',   label: '분홍', symbol: 'plus',     wx: -HEX_DIST * 0.5, wy:  HEX_ROW_Y, color: 0xf472b6, darkSymbol: false },
-    { id: 'cyan',   label: '하늘', symbol: 'ring',     wx:  HEX_DIST * 0.5, wy:  HEX_ROW_Y, color: 0x22d3ee, darkSymbol: true  }
+  const TILE_DEFS = [
+    { id: 0, angleDeg: null, name: '흰색', color: 0xf1f5f9, hex: '#f1f5f9', symbol: '★', textColor: '#334155' },
+    { id: 1, angleDeg: 270,  name: '빨강', color: 0xef4444, hex: '#ef4444', symbol: '▲', textColor: '#ffffff' },
+    { id: 2, angleDeg: 330,  name: '주황', color: 0xf97316, hex: '#f97316', symbol: '●', textColor: '#ffffff' },
+    { id: 3, angleDeg: 30,   name: '노랑', color: 0xfacc15, hex: '#facc15', symbol: '■', textColor: '#422006' },
+    { id: 4, angleDeg: 90,   name: '초록', color: 0x22c55e, hex: '#22c55e', symbol: '◆', textColor: '#ffffff' },
+    { id: 5, angleDeg: 150,  name: '파랑', color: 0x3b82f6, hex: '#3b82f6', symbol: '✚', textColor: '#ffffff' },
+    { id: 6, angleDeg: 210,  name: '보라', color: 0xa855f7, hex: '#a855f7', symbol: '▼', textColor: '#ffffff' }
   ];
 
-  // ===== 게임 전용 내부 상태 =====
-  let sceneRef = null;
+  // ===== 모듈 내부 상태 =====
   let context = null;
+  let currentScene = null;
   let currentTheme = 'light';
+  let isSolo = false;
+  let isHost = false;
+
   let tiles = [];
-  let tileById = {};
-
-  // 그래픽 / 이펙트
+  let tileSymbols = [];
   let lavaGfx = null;
-  let lavaPools = [];
-  let embers = [];
-  let hexGraphics = [];
-  let splashRings = [];
-  let shockwaves = [];
-  let particles = [];
-  let fxGfx = null;
+  let tileGfx = null;
+  let groundFxGfx = null;
+  let airFxGfx = null;
 
-  // 상단 신호 깃발 배너 & 음소거 버튼 & 오버레이
-  let bannerGfx = null;
-  let bannerWaveText = null;
-  let bannerMainText = null;
-  let bannerSubText = null;
-  let soundBtnBg = null;
-  let soundBtnText = null;
+  let flagContainer = null;
+  let flagBg = null;
+  let flagSwatch = null;
+  let flagSymbolText = null;
+  let flagTitleText = null;
+  let flagSubText = null;
+  let flagBarBg = null;
+  let flagBarFill = null;
 
-  let overlayGfx = null;
-  let overlayTitleText = null;
-  let overlaySubText = null;
-  let overlayBestText = null;
-  let restartBtnGfx = null;
-  let restartBtnText = null;
-  let restartBtnZone = null;
+  let soloOverlay = null;
+  let soloTitleText = null;
+  let soloSubText = null;
+  let soloBestWave = 0;
 
-  // 라운드/진행 상태
-  let wave = 1;
-  let waveCleared = 0;
-  let bestWave = 0;
-  let subPhase = 'READY'; // READY | ANNOUNCE | SHAKE | DROP | HOLD | RISE | MATCH_OVER
-  let subElapsedMs = 0;
-  let subDurationMs = 1500;
-  let safeTileId = null;
-  let lastSafeTileId = null;
-  let lastShakeTickIndex = -1;
-  let dropSplashPlayed = false;
-
-  // 생존 / 승패 상태
-  let myAlive = true;
-  let otherAlive = true;
-  let myEliminatedSent = false;
-  let otherSplashed = false;
-  let myFallReason = '용암에 빠졌습니다!';
-  let matchResult = null;
-  let pendingEvalTimer = 0;
-  let matchOverDelayMs = 0;
-  let finishSent = false;
-  let lastHudText = null;
-
-  // 내 아바타 물리 · 엉덩이 찍기 · 스턴 상태
-  let myWx = 0;
-  let myWy = 0;
+  // 내 캐릭터 상태
+  let myX = CENTER_X;
+  let myY = CENTER_Y;
   let myWz = 0;
   let myVz = 0;
   let myDir = 'down';
-  let myOnGround = true;
-  let myIsFalling = false;
-  let myFallVx = 0;
-  let myFallVy = 0;
-  let mySplashed = false;
-  let coyoteTimer = 0;
-  let jumpBufferTimer = 0;
+  let myAlive = true;
+  let myFalling = false;
+  let mySpectating = false;
+  let myFallTimer = 0;
 
-  let slamState = 'none'; // 'none' | 'windup' | 'diving'
-  let slamDelayTimer = 0;
-  let slamWindupTimer = 0;
-  let slamCooldownTimer = 0;
-  let mySlamRecoverTimer = 0;
-  let mySlamSplash = false;
-  let myStunTimer = 0;
-  let myStunImmuneTimer = 0;
+  let mySlamming = false;
+  let mySlamHangTimer = 0;
+  let myStunUntil = 0;
+  let myStunImmuneUntil = 0;
+  let myKnockVx = 0;
+  let myKnockVy = 0;
 
-  // 상대 아바타 상태
-  let otherWx = 50;
-  let otherWy = 0;
-  let otherWz = 0;
-  let otherTargetWx = 50;
-  let otherTargetWy = 0;
-  let otherTargetWz = 0;
-  let otherDir = 'down';
-  let otherIsMoving = false;
-  let otherIsFalling = false;
-  let otherSlamState = 'none';
-  let otherWindupElapsed = 0;
-  let otherIsRecovering = false;
-  let otherStunTimer = 0;
-  let otherLastPacketTime = 0;
+  // 원격 참가자 맵: id -> state
+  const remotes = new Map();
 
-  // 전송 최적화 상태
-  let lastSendTime = -Infinity;
-  let lastSentDir = 'down';
-  let lastSentMoving = false;
-  let lastSentFalling = false;
-  let lastSentAir = false;
-  let lastSentSlamState = 'none';
-  let lastSentRecover = false;
+  // 네트워크 송신 스로틀
+  let lastSendMs = 0;
+  let lastSentSig = '';
+  let lastHudText = '';
 
-  // ===== Web Audio 합성 효과음 (외부 파일 불필요) =====
-  let audioCtx = null;
-  let soundEnabled = true;
+  // 라운드/웨이브 상태
+  let wave = 1;
+  let wavePhase = 'PREP'; // 'PREP' | 'WARN' | 'DROP' | 'HOLD' | 'RISE'
+  let safeIdx = 0;
+  let prevSafeIdx = -1;
+  let sameSafeStreak = 0;
+  let phaseTimer = 0;
+  let phaseDuration = 2.2;
+  let waveAnimTime = 0;
+  let soloSurvivalTime = 0;
 
-  function ensureAudio() {
-    if (!soundEnabled) return null;
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
-      }
-      return audioCtx;
-    } catch (e) {
-      return null;
-    }
-  }
+  // 승부 판정용
+  let startedWithCount = 1;
+  let eliminatedInWave = [];
+  let matchFinishScheduled = false;
+  let matchFinishTimer = null;
+  let initialWaveSyncTimer = null;
 
-  function playTone(freqStart, freqEnd, durationSec, type, gainPeak, delaySec = 0) {
-    const ctx = ensureAudio();
-    if (!ctx) return;
-    try {
-      const now = ctx.currentTime + delaySec;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type || 'sine';
-      osc.frequency.setValueAtTime(freqStart, now);
-      if (freqEnd !== freqStart) {
-        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + durationSec);
-      }
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + durationSec + 0.02);
-    } catch (e) {}
-  }
-
-  function playNoiseBurst(durationSec, gainPeak, startFreq = 900) {
-    const ctx = ensureAudio();
-    if (!ctx) return;
-    try {
-      const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
-      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < length; i++) {
-        data[i] = (Math.random() * 2 - 1) * (1 - i / length);
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(startFreq, ctx.currentTime);
-      filter.frequency.exponentialRampToValueAtTime(180, ctx.currentTime + durationSec);
-
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(gainPeak, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + durationSec);
-
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
-      src.start();
-    } catch (e) {}
-  }
-
-  function playSfx(kind) {
-    if (!soundEnabled) return;
-    if (kind === 'jump') {
-      playTone(260, 540, 0.09, 'triangle', 0.08);
-    } else if (kind === 'slamStart') {
-      playTone(400, 680, 0.075, 'triangle', 0.07);
-    } else if (kind === 'slam') {
-      playTone(150, 42, 0.2, 'sine', 0.16);
-      playNoiseBurst(0.16, 0.11, 520);
-    } else if (kind === 'stun') {
-      playTone(620, 420, 0.12, 'triangle', 0.08, 0);
-      playTone(480, 310, 0.14, 'triangle', 0.08, 0.11);
-      playTone(390, 260, 0.16, 'sine', 0.07, 0.22);
-    } else if (kind === 'stunHit') {
-      playTone(740, 740, 0.06, 'triangle', 0.09, 0);
-      playTone(988, 1080, 0.12, 'triangle', 0.09, 0.06);
-    } else if (kind === 'announce') {
-      playTone(523.25, 523.25, 0.11, 'triangle', 0.09, 0);
-      playTone(659.25, 659.25, 0.18, 'triangle', 0.09, 0.09);
-    } else if (kind === 'tick') {
-      playTone(760, 520, 0.045, 'square', 0.035);
-    } else if (kind === 'drop') {
-      playTone(190, 75, 0.28, 'sawtooth', 0.055);
-    } else if (kind === 'splash') {
-      playNoiseBurst(0.28, 0.12);
-      playTone(140, 60, 0.18, 'sine', 0.06);
-    } else if (kind === 'rise') {
-      playTone(220, 390, 0.18, 'sine', 0.055);
-    } else if (kind === 'win') {
-      playTone(523.25, 523.25, 0.12, 'triangle', 0.1, 0);
-      playTone(659.25, 659.25, 0.12, 'triangle', 0.1, 0.1);
-      playTone(783.99, 783.99, 0.12, 'triangle', 0.1, 0.2);
-      playTone(1046.5, 1046.5, 0.34, 'triangle', 0.11, 0.3);
-    } else if (kind === 'lose') {
-      playTone(392, 370, 0.14, 'sawtooth', 0.06, 0);
-      playTone(330, 300, 0.14, 'sawtooth', 0.06, 0.14);
-      playTone(261.6, 190, 0.32, 'sawtooth', 0.07, 0.28);
-    }
-  }
+  // 이펙트 풀
+  let shockwaves = [];
+  let airParticles = [];
 
   // ===== 유틸 =====
-  function loadBestWave() {
-    try {
-      const val = parseInt(localStorage.getItem(BEST_WAVE_KEY) || '0', 10);
-      return Number.isFinite(val) && val > 0 ? val : 0;
-    } catch (e) {
-      return 0;
-    }
-  }
-
-  function saveBestWave(val) {
-    try {
-      localStorage.setItem(BEST_WAVE_KEY, String(val));
-    } catch (e) {}
-  }
-
   function shadeColor(hex, factor) {
     const r = Math.min(255, Math.max(0, Math.round(((hex >> 16) & 255) * factor)));
     const g = Math.min(255, Math.max(0, Math.round(((hex >> 8) & 255) * factor)));
@@ -288,1878 +127,1333 @@
     return (r << 16) | (g << 8) | b;
   }
 
-  function worldToScreen(wx, wy, wz = 0) {
-    return {
-      x: ISLAND_ORIGIN_X + wx,
-      y: ISLAND_ORIGIN_Y + wy * SQUASH_Y - wz
-    };
+  function lerpColor(c1, c2, t) {
+    const k = Math.max(0, Math.min(1, t));
+    const r1 = (c1 >> 16) & 255, g1 = (c1 >> 8) & 255, b1 = c1 & 255;
+    const r2 = (c2 >> 16) & 255, g2 = (c2 >> 8) & 255, b2 = c2 & 255;
+    return (Math.round(r1 + (r2 - r1) * k) << 16) |
+           (Math.round(g1 + (g2 - g1) * k) << 8) |
+           Math.round(b1 + (b2 - b1) * k);
   }
 
-  function isPointInHex(px, py, cx, cy, radius) {
-    const inR = radius * SQRT3 / 2;
-    const dx = Math.abs(px - cx);
-    const dy = Math.abs(py - cy);
-    if (dx > inR) return false;
-    return dx + SQRT3 * dy <= 2 * inR;
-  }
-
-  function getGroundTileAt(wx, wy, pad = HEX_FOOT_PAD) {
-    let best = null;
-    let bestWz = -Infinity;
-    let bestDistSq = Infinity;
-    for (let i = 0; i < tiles.length; i++) {
-      const t = tiles[i];
-      if (t.wz <= -22) continue;
-      if (isPointInHex(wx, wy, t.wx, t.wy, HEX_R + pad)) {
-        const dSq = (wx - t.wx) ** 2 + (wy - t.wy) ** 2;
-        if (t.wz > bestWz + 0.5 || (Math.abs(t.wz - bestWz) <= 0.5 && dSq < bestDistSq)) {
-          bestWz = t.wz;
-          bestDistSq = dSq;
-          best = t;
-        }
-      }
+  function loadBestWave() {
+    try {
+      const v = parseInt(localStorage.getItem('hex-heat-best-wave') || '0', 10);
+      return Number.isFinite(v) && v > 0 ? v : 0;
+    } catch (e) {
+      return 0;
     }
-    return best;
   }
 
-  function getMyRole() {
-    if (!context || context.isSoloMode) return 'solo';
-    return context.isHost ? 'host' : 'client';
+  function saveBestWave(val) {
+    try {
+      localStorage.setItem('hex-heat-best-wave', String(val));
+    } catch (e) {}
   }
 
-  function getMySpawn() {
-    if (!context || context.isSoloMode || !context.isPeerConnected()) {
-      return { wx: 0, wy: 0 };
-    }
-    return context.isHost ? { wx: -48, wy: 0 } : { wx: 48, wy: 0 };
-  }
-
-  function getOtherSpawn() {
-    if (!context) return { wx: 48, wy: 0 };
-    return context.isHost ? { wx: 48, wy: 0 } : { wx: -48, wy: 0 };
-  }
-
-  function isAuthority() {
-    return !context || context.isSoloMode || context.isHost;
-  }
-
-  function updateHud(text) {
-    if (text === lastHudText) return;
-    lastHudText = text;
-    if (context && typeof context.setHudText === 'function') {
+  function setHud(text) {
+    if (!context || typeof context.setHudText !== 'function') return;
+    if (lastHudText !== text) {
+      lastHudText = text;
       context.setHudText(text);
     }
   }
 
-  // ANNOUNCE 시간이 훨씬 천천히 줄어들도록 조정 (W1: 3.3초 -> W25+: 1.3초)
-  function getAnnounceMs(waveNum) {
-    return Math.round(Math.max(1300, 3300 - (waveNum - 1) * 85));
-  }
-
-  function getShakeMs(waveNum) {
-    return Math.round(Math.max(550, 850 - (waveNum - 1) * 30));
-  }
-
-  function getHoldMs(waveNum) {
-    return Math.round(Math.max(980, 1550 - (waveNum - 1) * 55));
-  }
-
-  function pickSafeTileId() {
-    const pool = tiles.filter((t) => t.id !== lastSafeTileId);
-    const chosen = pool[Math.floor(Math.random() * pool.length)] || tiles[0];
-    return chosen.id;
-  }
-
-  function resetTilesState() {
-    tiles.forEach((t) => {
-      t.wz = 0;
-      t.startWz = 0;
-      t.targetWz = 0;
-      t.shakeX = 0;
-      t.shakeY = 0;
-      t.splashed = false;
-    });
-  }
-
-  // ===== 배경(용암 바다 · 불씨) =====
-  function drawLavaBackdrop(scene) {
-    if (!scene) return;
-    if (!lavaGfx) {
-      lavaGfx = scene.add.graphics().setDepth(-5000);
-    }
-    lavaGfx.clear();
-    const isDark = currentTheme === 'dark';
-    scene.cameras.main.setBackgroundColor(isDark ? '#240b0e' : '#7c2d12');
-
-    const bands = isDark
-      ? [0x240b0e, 0x2d0f13, 0x3b1318, 0x4a171c, 0x5c1d1f]
-      : [0x7c2d12, 0x9a3412, 0xb45309, 0xc2410c, 0xd97706];
-    const bandH = 480 / bands.length;
-    bands.forEach((col, i) => {
-      lavaGfx.fillStyle(col, 1);
-      lavaGfx.fillRect(0, i * bandH, 720, bandH + 1);
-    });
-
-    lavaGfx.fillStyle(isDark ? 0xef4444 : 0xfde047, isDark ? 0.09 : 0.14);
-    for (let i = 0; i < 6; i++) {
-      const y = 70 + i * 72;
-      lavaGfx.fillEllipse(140 + (i % 2) * 440, y, 210 + i * 24, 15 + i * 4);
-    }
-
-    lavaGfx.fillStyle(0x000000, isDark ? 0.36 : 0.22);
-    lavaGfx.fillEllipse(ISLAND_ORIGIN_X, ISLAND_ORIGIN_Y + 46, 445, 240);
-  }
-
-  function createLavaPools(scene) {
-    lavaPools = [];
-    const specs = [
-      { x: 76, y: 126, rx: 34, ry: 11, speed: 1.5, phase: 0.2 },
-      { x: 644, y: 150, rx: 40, ry: 13, speed: 1.2, phase: 1.9 },
-      { x: 62, y: 350, rx: 46, ry: 15, speed: 1.8, phase: 3.1 },
-      { x: 652, y: 376, rx: 52, ry: 17, speed: 1.4, phase: 4.5 },
-      { x: 228, y: 82, rx: 30, ry: 9, speed: 1.6, phase: 2.3 },
-      { x: 520, y: 86, rx: 34, ry: 10, speed: 1.3, phase: 0.8 },
-      { x: 356, y: 452, rx: 66, ry: 16, speed: 1.1, phase: 5.2 }
-    ];
-    specs.forEach((s) => {
-      const el = scene.add.ellipse(s.x, s.y, s.rx * 2, s.ry * 2, 0xfef08a, 0.2).setDepth(-4900);
-      lavaPools.push({ el, ...s });
-    });
-  }
-
-  function createEmbers(scene) {
-    embers = [];
-    for (let i = 0; i < 14; i++) {
-      const x = 35 + Math.random() * 650;
-      const y = 30 + Math.random() * 430;
-      const r = 1.6 + Math.random() * 2.2;
-      const el = scene.add.circle(x, y, r, 0xfef08a, 0.55).setDepth(-4800);
-      embers.push({
-        el,
-        baseX: x,
+  function buildTiles() {
+    const spacing = HEX_R * Math.sqrt(3) + HEX_GAP;
+    tiles = TILE_DEFS.map((def) => {
+      let x = CENTER_X;
+      let y = CENTER_Y;
+      if (def.angleDeg !== null) {
+        const rad = (def.angleDeg * Math.PI) / 180;
+        x = CENTER_X + Math.cos(rad) * spacing;
+        y = CENTER_Y + Math.sin(rad) * spacing * HEX_SY;
+      }
+      return {
+        ...def,
+        x,
         y,
-        speed: 18 + Math.random() * 28,
-        drift: 8 + Math.random() * 14,
-        phase: Math.random() * Math.PI * 2
-      });
-    }
-  }
-
-  function animateAmbient(time, dt) {
-    const isDark = currentTheme === 'dark';
-    const poolCol = isDark ? 0xf97316 : 0xfef08a;
-    lavaPools.forEach((p) => {
-      const pulse = 0.5 + 0.5 * Math.sin(time * 0.001 * p.speed + p.phase);
-      p.el.setFillStyle(poolCol, (isDark ? 0.10 : 0.14) + pulse * 0.10);
-      p.el.setScale(0.92 + pulse * 0.16, 0.9 + pulse * 0.15);
-    });
-
-    const emberCol = isDark ? 0xfb923c : 0xfef9c3;
-    embers.forEach((e) => {
-      e.y -= e.speed * dt;
-      if (e.y < -12) {
-        e.y = 492;
-        e.baseX = 35 + Math.random() * 650;
-      }
-      const x = e.baseX + Math.sin(time * 0.0018 + e.phase) * e.drift;
-      const alpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(time * 0.004 + e.phase));
-      e.el.setPosition(x, e.y);
-      e.el.setFillStyle(emberCol, alpha);
+        sinkOffset: 0,
+        shakeX: 0,
+        shakeY: 0,
+        solid: true,
+        state: 'IDLE' // 'IDLE' | 'SHAKE' | 'SINK' | 'RISE'
+      };
     });
   }
 
-  // ===== 타일 도형 심볼 그리기 =====
-  function drawTileSymbol(gfx, symbol, cx, cy, size, color, alpha) {
-    gfx.fillStyle(color, alpha);
-    gfx.lineStyle(3, color, alpha);
+  function getSpawnForSlot(slot) {
+    if (isSolo || !tiles.length) {
+      return { x: CENTER_X, y: CENTER_Y };
+    }
+    const clamped = Math.max(1, Math.min(6, slot || 1));
+    const t = tiles[clamped] || tiles[0];
+    return { x: t.x, y: t.y };
+  }
 
-    if (symbol === 'circle') {
-      gfx.fillEllipse(cx, cy, size * 1.9, size * 1.9 * SQUASH_Y);
-    } else if (symbol === 'ring') {
-      gfx.strokeEllipse(cx, cy, size * 1.9, size * 1.9 * SQUASH_Y);
-    } else if (symbol === 'triangle') {
-      gfx.beginPath();
-      gfx.moveTo(cx, cy - size * 1.05 * SQUASH_Y);
-      gfx.lineTo(cx + size * 1.08, cy + size * 0.8 * SQUASH_Y);
-      gfx.lineTo(cx - size * 1.08, cy + size * 0.8 * SQUASH_Y);
-      gfx.closePath();
-      gfx.fillPath();
-    } else if (symbol === 'square') {
-      const s = size * 0.82;
-      gfx.fillRect(cx - s, cy - s * SQUASH_Y, s * 2, s * 2 * SQUASH_Y);
-    } else if (symbol === 'diamond') {
-      gfx.beginPath();
-      gfx.moveTo(cx, cy - size * 1.1 * SQUASH_Y);
-      gfx.lineTo(cx + size * 1.1, cy);
-      gfx.lineTo(cx, cy + size * 1.1 * SQUASH_Y);
-      gfx.lineTo(cx - size * 1.1, cy);
-      gfx.closePath();
-      gfx.fillPath();
-    } else if (symbol === 'plus') {
-      const t = size * 0.36;
-      const l = size * 0.96;
-      gfx.fillRect(cx - t, cy - l * SQUASH_Y, t * 2, l * 2 * SQUASH_Y);
-      gfx.fillRect(cx - l, cy - t * SQUASH_Y, l * 2, t * 2 * SQUASH_Y);
-    } else if (symbol === 'star') {
-      gfx.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const ang = -Math.PI / 2 + (i * Math.PI / 5);
-        const rad = i % 2 === 0 ? size * 1.12 : size * 0.48;
-        const px = cx + Math.cos(ang) * rad;
-        const py = cy + Math.sin(ang) * rad * SQUASH_Y;
-        if (i === 0) gfx.moveTo(px, py);
-        else gfx.lineTo(px, py);
-      }
-      gfx.closePath();
-      gfx.fillPath();
+  function isPointInTile(px, py, tile, margin = HEX_LAND_MARGIN) {
+    const r = HEX_R + margin;
+    const dx = Math.abs(px - tile.x);
+    const dy = Math.abs(py - tile.y) / HEX_SY;
+    const sqrt3 = Math.sqrt(3);
+    if (dx > r) return false;
+    if (dy > (r * sqrt3) / 2) return false;
+    return dx + dy / sqrt3 <= r;
+  }
+
+  function findSolidTileAt(px, py) {
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      if (!t.solid) continue;
+      if (isPointInTile(px, py, t, HEX_LAND_MARGIN)) return t;
+    }
+    return null;
+  }
+
+  function pickNextSafeIndex() {
+    let idx = Math.floor(Math.random() * tiles.length);
+    if (idx === prevSafeIdx && sameSafeStreak >= 1) {
+      idx = (idx + 1 + Math.floor(Math.random() * (tiles.length - 1))) % tiles.length;
+    } else if (idx === prevSafeIdx && Math.random() < 0.8) {
+      idx = (idx + 1 + Math.floor(Math.random() * (tiles.length - 1))) % tiles.length;
+    }
+    if (idx === prevSafeIdx) sameSafeStreak += 1;
+    else sameSafeStreak = 1;
+    prevSafeIdx = idx;
+    return idx;
+  }
+
+  function getWarnDuration(w) {
+    return Math.max(1.75, 3.4 - (w - 1) * 0.22);
+  }
+
+  function getHoldDuration(w) {
+    return Math.max(1.25, 1.85 - (w - 1) * 0.05);
+  }
+
+  function isLocalStunned() {
+    return performance.now() < myStunUntil;
+  }
+
+  function resetAvatarBase(avatar) {
+    if (!avatar) return;
+    avatar.container.setVisible(true);
+    avatar.container.setAlpha(1);
+    avatar.bodyGroup.setPosition(0, 0);
+    avatar.bodyGroup.setScale(1, 1);
+    avatar.bodyGroup.setRotation(0);
+    avatar.tag.setVisible(true);
+    avatar.tag.setY(-49);
+    avatar.shadow.setVisible(true);
+    avatar.shadow.setScale(1, 1);
+    avatar.shadow.setAlpha(currentTheme === 'dark' ? 0.34 : 0.24);
+    avatar.dir = null;
+    avatar.walkPhase = 0;
+    avatar.walkBlend = 0;
+    avatar.turnPop = 0;
+    if (context && typeof context.setAvatarDirection === 'function') {
+      context.setAvatarDirection(avatar, 'down', false);
     }
   }
 
-  // ===== 육각 기둥 렌더링 =====
-  function drawSingleHexPillar(gfx, tile, time) {
-    gfx.clear();
-
-    if (tile.wz <= -PILLAR_H) {
-      const base = worldToScreen(tile.wx, tile.wy, 0);
-      gfx.fillStyle(0x000000, currentTheme === 'dark' ? 0.25 : 0.14);
-      gfx.fillEllipse(base.x, base.y + PILLAR_H, HEX_R * 1.55, HEX_R * 1.55 * SQUASH_Y * 0.85);
-      gfx.setDepth(-1000 + tile.wy);
-      return;
-    }
-
-    const baseScr = worldToScreen(tile.wx, tile.wy, 0);
-    const cx = baseScr.x + tile.shakeX;
-    const cy = baseScr.y - tile.wz + tile.shakeY;
-    const visWallH = Math.max(0, PILLAR_H + tile.wz);
-    const outline = currentTheme === 'dark' ? 0x09090b : 0x1e293b;
-
-    const isSafe = safeTileId && tile.id === safeTileId;
-    const isDanger = safeTileId && tile.id !== safeTileId &&
-      (subPhase === 'SHAKE' || subPhase === 'DROP');
-    const isSafePulse = isSafe && (subPhase === 'SHAKE' || subPhase === 'DROP' || subPhase === 'HOLD');
-
+  // ===== 렌더링 헬퍼 =====
+  function createHexVerts(cx, cy, r, sy) {
     const pts = [];
-    for (let k = 0; k < 6; k++) {
-      const ang = (Math.PI / 6) + (k * Math.PI / 3);
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i;
       pts.push({
-        x: cx + Math.cos(ang) * HEX_R,
-        y: cy + Math.sin(ang) * HEX_R * SQUASH_Y
+        x: cx + Math.cos(a) * r,
+        y: cy + Math.sin(a) * r * sy
       });
     }
+    return pts;
+  }
 
-    const wallTint = isDanger ? 0.72 : 1;
-    const leftWallCol = shadeColor(tile.color, 0.62 * wallTint);
-    const rightWallCol = shadeColor(tile.color, 0.78 * wallTint);
-    const leftBaseCol = shadeColor(tile.color, 0.45 * wallTint);
-    const rightBaseCol = shadeColor(tile.color, 0.56 * wallTint);
+  function drawLavaBackground(timeSec) {
+    if (!lavaGfx || !currentScene) return;
+    const isDark = currentTheme === 'dark';
+    currentScene.cameras.main.setBackgroundColor(isDark ? '#2a0b05' : '#9a2a0a');
 
-    if (visWallH > 0.5) {
-      const bandTop = Math.min(visWallH, PILLAR_H * 0.66);
+    lavaGfx.clear();
 
-      gfx.fillStyle(leftWallCol, 1);
-      gfx.beginPath();
-      gfx.moveTo(pts[2].x, pts[2].y);
-      gfx.lineTo(pts[1].x, pts[1].y);
-      gfx.lineTo(pts[1].x, pts[1].y + visWallH);
-      gfx.lineTo(pts[2].x, pts[2].y + visWallH);
-      gfx.closePath();
-      gfx.fillPath();
+    // 기본 용암 바닥
+    lavaGfx.fillStyle(isDark ? 0x5c1306 : 0xb92b0c, 1);
+    lavaGfx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-      if (visWallH > bandTop) {
-        gfx.fillStyle(leftBaseCol, 1);
-        gfx.beginPath();
-        gfx.moveTo(pts[2].x, pts[2].y + bandTop);
-        gfx.lineTo(pts[1].x, pts[1].y + bandTop);
-        gfx.lineTo(pts[1].x, pts[1].y + visWallH);
-        gfx.lineTo(pts[2].x, pts[2].y + visWallH);
-        gfx.closePath();
-        gfx.fillPath();
+    // 은은하게 흐르는 용암 밴드
+    const bandColor = isDark ? 0x7f1d0d : 0xd9480f;
+    lavaGfx.fillStyle(bandColor, 0.55);
+    for (let i = 0; i < 7; i++) {
+      const yBase = 45 + i * 68;
+      const offset = Math.sin(timeSec * 0.9 + i * 1.1) * 18;
+      lavaGfx.fillEllipse(CENTER_X + offset, yBase, 760, 34);
+    }
+
+    // 빛나는 마그마 기포/무늬
+    for (let i = 0; i < 18; i++) {
+      const seed = i * 97.3;
+      const x = ((seed * 13.7 + timeSec * (10 + (i % 4) * 5)) % (CANVAS_W + 80)) - 40;
+      const y = 70 + ((i * 53) % (CANVAS_H - 95));
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 2.2 + i * 1.7);
+      lavaGfx.fillStyle(i % 2 === 0 ? 0xf97316 : 0xfacc15, 0.14 + pulse * 0.16);
+      lavaGfx.fillEllipse(x, y, 22 + pulse * 26, 8 + pulse * 6);
+    }
+
+    // 가장자리 비네팅 프레임
+    lavaGfx.lineStyle(10, isDark ? 0x1a0502 : 0x6b1808, 0.65);
+    lavaGfx.strokeRect(0, 0, CANVAS_W, CANVAS_H);
+  }
+
+  function drawAllTiles() {
+    if (!tileGfx) return;
+    tileGfx.clear();
+
+    const ordered = tiles.slice().sort((a, b) => a.y - b.y);
+    const lavaTint = 0xef4444;
+
+    ordered.forEach((t, idx) => {
+      const cx = t.x + t.shakeX;
+      const cy = t.y + t.shakeY + t.sinkOffset;
+      const sinkRatio = Math.max(0, Math.min(1, t.sinkOffset / MAX_SINK_OFFSET));
+      const sym = tileSymbols[t.id];
+
+      // 완전히 가라앉은 발판은 용암 위 희미한 점선 윤곽만 표시
+      if (sinkRatio >= 0.92) {
+        const ghostPts = createHexVerts(t.x, t.y + 4, HEX_R * 0.94, HEX_SY);
+        tileGfx.lineStyle(2, 0xfde047, 0.24);
+        tileGfx.strokePoints(ghostPts, true);
+        if (sym) sym.setVisible(false);
+        return;
       }
 
-      gfx.fillStyle(rightWallCol, 1);
-      gfx.beginPath();
-      gfx.moveTo(pts[1].x, pts[1].y);
-      gfx.lineTo(pts[0].x, pts[0].y);
-      gfx.lineTo(pts[0].x, pts[0].y + visWallH);
-      gfx.lineTo(pts[1].x, pts[1].y + visWallH);
-      gfx.closePath();
-      gfx.fillPath();
+      const alpha = Math.max(0.18, 1 - sinkRatio * 0.8);
+      const topColor = sinkRatio > 0.15 ? lerpColor(t.color, lavaTint, sinkRatio * 0.55) : t.color;
+      const pts = createHexVerts(cx, cy, HEX_R, HEX_SY);
 
-      if (visWallH > bandTop) {
-        gfx.fillStyle(rightBaseCol, 1);
-        gfx.beginPath();
-        gfx.moveTo(pts[1].x, pts[1].y + bandTop);
-        gfx.lineTo(pts[0].x, pts[0].y + bandTop);
-        gfx.lineTo(pts[0].x, pts[0].y + visWallH);
-        gfx.lineTo(pts[1].x, pts[1].y + visWallH);
-        gfx.closePath();
-        gfx.fillPath();
+      // 그림자(용암에 비친 발판 하단)
+      if (sinkRatio < 0.7) {
+        const shPts = createHexVerts(cx, cy + TILE_THICKNESS + 5, HEX_R * 0.98, HEX_SY);
+        tileGfx.fillStyle(0x2b0703, (1 - sinkRatio) * 0.36);
+        tileGfx.fillPoints(shPts, true);
       }
 
-      gfx.lineStyle(2, outline, 1);
-      gfx.beginPath();
-      gfx.moveTo(pts[2].x, pts[2].y);
-      gfx.lineTo(pts[2].x, pts[2].y + visWallH);
-      gfx.lineTo(pts[1].x, pts[1].y + visWallH);
-      gfx.lineTo(pts[0].x, pts[0].y + visWallH);
-      gfx.lineTo(pts[0].x, pts[0].y);
-      gfx.strokePath();
+      // 3D 앞면 기둥 (하단 3개 모서리: 0->1, 1->2, 2->3)
+      const sideShades = [0.54, 0.65, 0.76];
+      const visThick = Math.max(4, TILE_THICKNESS * (1 - sinkRatio * 0.55));
+      for (let e = 0; e < 3; e++) {
+        const p1 = pts[e];
+        const p2 = pts[e + 1];
+        const quad = [
+          { x: p1.x, y: p1.y },
+          { x: p2.x, y: p2.y },
+          { x: p2.x, y: p2.y + visThick },
+          { x: p1.x, y: p1.y + visThick }
+        ];
+        tileGfx.fillStyle(shadeColor(topColor, sideShades[e]), alpha);
+        tileGfx.fillPoints(quad, true);
+        tileGfx.lineStyle(1.5, 0x1e1b18, alpha * 0.55);
+        tileGfx.strokePoints(quad, true);
+      }
 
-      gfx.beginPath();
-      gfx.moveTo(pts[1].x, pts[1].y);
-      gfx.lineTo(pts[1].x, pts[1].y + visWallH);
-      gfx.strokePath();
-    }
+      // 윗면
+      tileGfx.fillStyle(topColor, alpha);
+      tileGfx.fillPoints(pts, true);
 
-    let topColor = tile.color;
-    if (isDanger) {
-      topColor = shadeColor(tile.color, 0.72);
-    } else if (isSafePulse && tile.id !== 'white') {
-      topColor = shadeColor(tile.color, 1.1);
-    }
-    gfx.fillStyle(topColor, 1);
-    gfx.beginPath();
-    gfx.moveTo(pts[0].x, pts[0].y);
-    for (let k = 1; k < 6; k++) gfx.lineTo(pts[k].x, pts[k].y);
-    gfx.closePath();
-    gfx.fillPath();
+      // 안쪽 하이라이트 테두리
+      const innerPts = createHexVerts(cx, cy, HEX_R - 7, HEX_SY);
+      const isHighlightSafe = (wavePhase === 'HOLD' && t.id === safeIdx);
+      tileGfx.lineStyle(isHighlightSafe ? 3.5 : 2, isHighlightSafe ? 0xffffff : shadeColor(topColor, 1.18), alpha * (isHighlightSafe ? 0.95 : 0.45));
+      tileGfx.strokePoints(innerPts, true);
 
-    if (subPhase === 'SHAKE' && isDanger) {
-      const flash = 0.5 + 0.5 * Math.sin(time * 0.03);
-      gfx.fillStyle(0x000000, 0.14 + flash * 0.16);
-      gfx.beginPath();
-      gfx.moveTo(pts[0].x, pts[0].y);
-      for (let k = 1; k < 6; k++) gfx.lineTo(pts[k].x, pts[k].y);
-      gfx.closePath();
-      gfx.fillPath();
-    }
+      // 바깥 테두리
+      tileGfx.lineStyle(2.5, 0x1e1b18, alpha * 0.65);
+      tileGfx.strokePoints(pts, true);
 
-    drawTileSymbol(
-      gfx,
-      tile.symbol,
-      cx,
-      cy,
-      16,
-      tile.darkSymbol ? 0x1e293b : 0xffffff,
-      isDanger ? 0.22 : (tile.darkSymbol ? 0.28 : 0.42)
-    );
-
-    const pulse = 0.5 + 0.5 * Math.sin(time * 0.012);
-    if (isSafePulse) {
-      gfx.lineStyle(4, 0xfef08a, 0.65 + pulse * 0.3);
-    } else {
-      gfx.lineStyle(2.5, 0xffffff, isDanger ? 0.16 : 0.32);
-    }
-    gfx.beginPath();
-    for (let k = 0; k < 6; k++) {
-      const ang = (Math.PI / 6) + (k * Math.PI / 3);
-      const bx = cx + Math.cos(ang) * (HEX_R - 6);
-      const by = cy + Math.sin(ang) * (HEX_R - 6) * SQUASH_Y;
-      if (k === 0) gfx.moveTo(bx, by);
-      else gfx.lineTo(bx, by);
-    }
-    gfx.closePath();
-    gfx.strokePath();
-
-    gfx.lineStyle(isSafePulse ? 3.2 : 2.2, isSafePulse ? 0xffffff : outline, 1);
-    gfx.beginPath();
-    gfx.moveTo(pts[0].x, pts[0].y);
-    for (let k = 1; k < 6; k++) gfx.lineTo(pts[k].x, pts[k].y);
-    gfx.closePath();
-    gfx.strokePath();
-
-    gfx.setDepth(-1000 + tile.wy);
-  }
-
-  function createHexIsland(scene) {
-    hexGraphics = [];
-    tiles.forEach((tile) => {
-      const gfx = scene.add.graphics();
-      drawSingleHexPillar(gfx, tile, 0);
-      hexGraphics.push({ tile, gfx });
-    });
-  }
-
-  function redrawHexIsland(time) {
-    hexGraphics.forEach(({ tile, gfx }) => {
-      drawSingleHexPillar(gfx, tile, time);
-    });
-  }
-
-  // ===== 충격파 · 용암 물보라 · 파편 이펙트 =====
-  function spawnShockwave(scene, wx, wy, wz = 0, radius = SLAM_RADIUS) {
-    if (!scene) return;
-    const p = worldToScreen(wx, wy, wz);
-    // 모든 타일(-775 이하) 위, 모든 아바타(-225 이상) 아래인 depth -500에 배치
-    const g = scene.add.graphics().setPosition(p.x, p.y).setDepth(-500);
-    g.fillStyle(0xf97316, 0.24);
-    g.fillEllipse(0, 0, radius * 2, radius * 2 * SQUASH_Y);
-    g.lineStyle(8, 0x0f172a, 0.48);
-    g.strokeEllipse(0, 0, radius * 2, radius * 2 * SQUASH_Y);
-    g.lineStyle(4.5, 0xfef08a, 1);
-    g.strokeEllipse(0, 0, radius * 2, radius * 2 * SQUASH_Y);
-    g.lineStyle(2.5, 0xf97316, 0.9);
-    g.strokeEllipse(0, 0, radius * 1.48, radius * 1.48 * SQUASH_Y);
-
-    g.setScale(0.18);
-    shockwaves.push(g);
-
-    scene.tweens.add({
-      targets: g,
-      scaleX: 1.0,
-      scaleY: 1.0,
-      alpha: 0,
-      duration: 320,
-      ease: 'Cubic.easeOut',
-      onComplete: () => {
-        shockwaves = shockwaves.filter((item) => item !== g);
-        if (g && g.scene) g.destroy();
+      if (sym) {
+        sym.setVisible(true);
+        sym.setPosition(cx, cy - 1);
+        sym.setAlpha(alpha * 0.82);
+        sym.setDepth(-190 + idx * 0.05);
       }
     });
-
-    // 충격파 먼지/불꽃 파편
-    for (let i = 0; i < 8; i++) {
-      const ang = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.25;
-      const spd = 85 + Math.random() * 55;
-      const dot = scene.add.circle(
-        p.x,
-        p.y - 2,
-        2.6 + Math.random() * 1.8,
-        i % 2 === 0 ? 0xfef9c3 : 0xfb923c,
-        1
-      ).setDepth(500);
-      particles.push({
-        el: dot,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd * SQUASH_Y - 58,
-        life: 0.34 + Math.random() * 0.14,
-        age: 0,
-        gravity: 340
-      });
-    }
   }
 
-  function spawnLavaSplash(scene, wx, wy, scaleMult = 1, withDroplets = true) {
-    if (!scene) return;
-    const p = worldToScreen(wx, wy, -PILLAR_H);
-    const depth = -1000 + wy + 1;
+  function buildFlagUI(scene) {
+    flagContainer = scene.add.container(CENTER_X, 36).setDepth(1000);
 
-    const ring = scene.add.ellipse(p.x, p.y, 26 * scaleMult, 12 * scaleMult, 0xfef08a, 0.85)
-      .setStrokeStyle(3, 0xf97316, 1)
-      .setDepth(depth);
-    splashRings.push(ring);
+    flagBg = scene.add.graphics();
+    flagSwatch = scene.add.graphics();
+    flagBarBg = scene.add.graphics();
+    flagBarFill = scene.add.graphics();
 
-    scene.tweens.add({
-      targets: ring,
-      scaleX: 3.1,
-      scaleY: 2.5,
-      alpha: 0,
-      duration: 460,
-      ease: 'Cubic.easeOut',
-      onComplete: () => {
-        splashRings = splashRings.filter((r) => r !== ring);
-        if (ring && ring.scene) ring.destroy();
-      }
-    });
-
-    if (withDroplets) {
-      const count = scaleMult > 1.2 ? 8 : 5;
-      for (let i = 0; i < count; i++) {
-        const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-        const spd = (55 + Math.random() * 75) * scaleMult;
-        const dot = scene.add.circle(
-          p.x,
-          p.y - 2,
-          3.2 + Math.random() * 2.5,
-          i % 2 === 0 ? 0xfef08a : 0xf97316,
-          1
-        ).setDepth(depth + 2);
-        particles.push({
-          el: dot,
-          vx: Math.cos(ang) * spd,
-          vy: -95 - Math.random() * 80,
-          life: 0.55 + Math.random() * 0.25,
-          age: 0,
-          gravity: 420
-        });
-      }
-    }
-  }
-
-  function spawnConfettiBurst(scene) {
-    if (!scene) return;
-    const colors = [0xf43f5e, 0xfacc15, 0x22c55e, 0x3b82f6, 0xf472b6, 0x22d3ee, 0xffffff];
-    for (let i = 0; i < 36; i++) {
-      const x = 360 + (Math.random() - 0.5) * 180;
-      const y = 210 + (Math.random() - 0.5) * 40;
-      const col = colors[i % colors.length];
-      const rect = scene.add.rectangle(x, y, 7, 7, col, 1).setDepth(2100);
-      particles.push({
-        el: rect,
-        vx: (Math.random() - 0.5) * 280,
-        vy: -180 - Math.random() * 140,
-        life: 1.4 + Math.random() * 0.7,
-        age: 0,
-        gravity: 340,
-        spin: (Math.random() - 0.5) * 10
-      });
-    }
-  }
-
-  function updateParticles(dt) {
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
-      p.age += dt;
-      if (p.age >= p.life) {
-        if (p.el && p.el.scene) p.el.destroy();
-        particles.splice(i, 1);
-        continue;
-      }
-      p.vy += p.gravity * dt;
-      p.el.x += p.vx * dt;
-      p.el.y += p.vy * dt;
-      if (p.spin) p.el.rotation += p.spin * dt;
-      p.el.setAlpha(Math.max(0, 1 - p.age / p.life));
-    }
-  }
-
-  // ===== 스턴 어지러움 별 · 쿨다운 미니 바 =====
-  function drawMiniStar(gfx, cx, cy, outerR, color) {
-    const innerR = outerR * 0.42;
-    gfx.fillStyle(color, 1);
-    gfx.lineStyle(1, 0x78350f, 0.9);
-    gfx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const ang = (i * Math.PI) / 4;
-      const r = i % 2 === 0 ? outerR : innerR;
-      const px = cx + Math.cos(ang) * r;
-      const py = cy + Math.sin(ang) * r;
-      if (i === 0) gfx.moveTo(px, py);
-      else gfx.lineTo(px, py);
-    }
-    gfx.closePath();
-    gfx.fillPath();
-    gfx.strokePath();
-  }
-
-  function drawAvatarStatusFx(time) {
-    if (!fxGfx) return;
-    fxGfx.clear();
-
-    const drawFor = (wx, wy, wz, groundWz, stunTimer, cooldownTimer, showCooldown) => {
-      const scr = worldToScreen(wx, wy, 0);
-      const baseZ = Math.max(groundWz, wz);
-
-      // 스턴 중: 머리 위 회전 별 3개 + 발밑 남은 시간 게이지
-      if (stunTimer > 0) {
-        const headY = scr.y - baseZ - 67;
-        for (let i = 0; i < 3; i++) {
-          const ang = time * 0.008 + (i * Math.PI * 2) / 3;
-          const sx = scr.x + Math.cos(ang) * 18;
-          const sy = headY + Math.sin(ang) * 5;
-          drawMiniStar(fxGfx, sx, sy, 5.2, i === 0 ? 0xfef08a : 0xfacc15);
-        }
-
-        const ratio = Math.max(0, Math.min(1, stunTimer / STUN_DURATION));
-        const bw = 34;
-        const bx = scr.x - bw / 2;
-        const by = scr.y - groundWz + 9;
-        fxGfx.fillStyle(0x0f172a, 0.78);
-        fxGfx.fillRoundedRect(bx - 1, by - 1, bw + 2, 6, 3);
-        fxGfx.fillStyle(ratio > 0.35 ? 0xfacc15 : 0xf87171, 1);
-        fxGfx.fillRoundedRect(bx, by, bw * ratio, 4, 2);
-      } else if (showCooldown && cooldownTimer > 0) {
-        // 엉덩이 찍기 쿨다운 바 (본인 화면만 표시)
-        const ratio = Math.max(0, Math.min(1, 1 - cooldownTimer / SLAM_COOLDOWN));
-        const bw = 30;
-        const bx = scr.x - bw / 2;
-        const by = scr.y - groundWz + 9;
-        fxGfx.fillStyle(0x0f172a, 0.6);
-        fxGfx.fillRoundedRect(bx - 1, by - 1, bw + 2, 5, 2.5);
-        fxGfx.fillStyle(0xfb923c, 0.95);
-        fxGfx.fillRoundedRect(bx, by, bw * ratio, 3, 1.5);
-      }
-    };
-
-    if (myAlive && !myIsFalling) {
-      const g = getGroundTileAt(myWx, myWy);
-      drawFor(myWx, myWy, myWz, g ? g.wz : 0, myStunTimer, slamCooldownTimer, true);
-    }
-
-    if (context && context.isPeerConnected() && otherAlive && !otherIsFalling && otherStunTimer > 0) {
-      const og = getGroundTileAt(otherWx, otherWy);
-      drawFor(otherWx, otherWy, otherWz, og ? og.wz : 0, otherStunTimer, 0, false);
-    }
-  }
-
-  // 엉덩이 찍기 / 스턴 포즈 보정 (index.html 의 animateR6 직후 호출)
-  function applyAvatarActionPose(avatar, dir, sState, windupElapsed, isRecovering, stunTimer, time) {
-    if (!avatar || !avatar.bodyGroup) return;
-    const g = avatar.bodyGroup;
-    const isSide = dir === 'right' || dir === 'left';
-
-    g.x = 0;
-
-    if (sState === 'windup') {
-      const progress = Math.min(1, windupElapsed / SLAM_WINDUP);
-      g.scaleX *= 1.12;
-      g.scaleY *= 0.88;
-      g.rotation = progress * Math.PI * 2;
-      avatar.leftLegPivot.rotation = 0.45;
-      avatar.rightLegPivot.rotation = -0.45;
-      avatar.leftArmPivot.rotation = isSide ? -2.3 : 2.2;
-      avatar.rightArmPivot.rotation = isSide ? 2.3 : -2.2;
-    } else if (sState === 'diving') {
-      g.scaleX *= 0.88;
-      g.scaleY *= 1.18;
-      g.rotation = 0;
-      g.y += 4;
-      avatar.leftLegPivot.scaleY = 0.72;
-      avatar.rightLegPivot.scaleY = 0.72;
-      avatar.leftLegPivot.rotation = isSide ? 0.52 : 0.25;
-      avatar.rightLegPivot.rotation = isSide ? -0.52 : -0.25;
-      avatar.leftArmPivot.rotation = isSide ? -2.2 : 2.35;
-      avatar.rightArmPivot.rotation = isSide ? 2.2 : -2.35;
-    } else if (isRecovering) {
-      const squashY = 0.72;
-      g.scaleX *= 1.30;
-      g.scaleY *= squashY;
-      g.y += (1 - squashY) * 34;
-    } else if (stunTimer > 0) {
-      g.x = Math.sin(time * 0.045) * 2.4;
-      g.rotation = Math.sin(time * 0.022) * 0.22;
-      avatar.leftArmPivot.rotation = isSide ? -0.4 : 0.35;
-      avatar.rightArmPivot.rotation = isSide ? 0.4 : -0.35;
-    }
-  }
-
-  // ===== 상단 신호 깃발 배너 & 음소거 UI =====
-  function createBannerAndControls(scene) {
-    bannerGfx = scene.add.graphics().setDepth(1500);
-
-    bannerWaveText = scene.add.text(242, 26, '', {
-      fontSize: '12px',
-      fontFamily: 'Malgun Gothic, sans-serif',
-      fontStyle: 'bold',
-      color: '#fde047'
-    }).setOrigin(0, 0.5).setDepth(1510);
-
-    bannerMainText = scene.add.text(308, 46, '', {
+    flagSymbolText = scene.add.text(-78, -2, '★', {
       fontSize: '20px',
       fontFamily: 'Malgun Gothic, sans-serif',
       fontStyle: 'bold',
-      color: '#f8fafc'
-    }).setOrigin(0, 0.5).setDepth(1510);
+      color: '#334155'
+    }).setOrigin(0.5);
 
-    bannerSubText = scene.add.text(308, 66, '', {
-      fontSize: '11.5px',
-      fontFamily: 'Malgun Gothic, sans-serif',
-      color: '#cbd5e1'
-    }).setOrigin(0, 0.5).setDepth(1510);
-
-    soundBtnBg = scene.add.rectangle(686, 28, 36, 30, 0x0f172a, 0.72)
-      .setStrokeStyle(1.5, 0xffffff, 0.35)
-      .setDepth(1600)
-      .setInteractive({ useHandCursor: true });
-
-    soundBtnText = scene.add.text(686, 28, soundEnabled ? '🔊' : '🔇', {
+    flagTitleText = scene.add.text(14, -8, '준비 중...', {
       fontSize: '15px',
-      fontFamily: 'Malgun Gothic, sans-serif'
-    }).setOrigin(0.5).setDepth(1605);
-
-    soundBtnBg.on('pointerdown', () => {
-      soundEnabled = !soundEnabled;
-      soundBtnText.setText(soundEnabled ? '🔊' : '🔇');
-      if (soundEnabled) playSfx('jump');
-    });
-  }
-
-  function renderBanner() {
-    if (!bannerGfx) return;
-    bannerGfx.clear();
-
-    const bx = 224;
-    const by = 12;
-    const bw = 272;
-    const bh = 74;
-
-    const safeTile = safeTileId ? tileById[safeTileId] : null;
-    const showSafeFlag = safeTile && (subPhase === 'ANNOUNCE' || subPhase === 'SHAKE' || subPhase === 'DROP' || subPhase === 'HOLD');
-
-    const borderColor = showSafeFlag
-      ? safeTile.color
-      : (subPhase === 'MATCH_OVER' ? 0x22c55e : 0xfacc15);
-
-    bannerGfx.fillStyle(0x0f172a, 0.86);
-    bannerGfx.fillRoundedRect(bx, by, bw, bh, 12);
-    bannerGfx.lineStyle(3, borderColor, 0.96);
-    bannerGfx.strokeRoundedRect(bx, by, bw, bh, 12);
-
-    const fx = bx + 16;
-    const fy = by + 20;
-    const fw = 52;
-    const fh = 38;
-    if (showSafeFlag) {
-      bannerGfx.fillStyle(safeTile.color, 1);
-      bannerGfx.fillRoundedRect(fx, fy, fw, fh, 8);
-      bannerGfx.lineStyle(2, 0xffffff, 0.9);
-      bannerGfx.strokeRoundedRect(fx, fy, fw, fh, 8);
-      drawTileSymbol(
-        bannerGfx,
-        safeTile.symbol,
-        fx + fw / 2,
-        fy + fh / 2 + 1,
-        11.5,
-        safeTile.darkSymbol ? 0x1e293b : 0xffffff,
-        0.92
-      );
-    } else {
-      bannerGfx.fillStyle(0x334155, 1);
-      bannerGfx.fillRoundedRect(fx, fy, fw, fh, 8);
-      bannerGfx.lineStyle(1.5, 0x64748b, 0.85);
-      bannerGfx.strokeRoundedRect(fx, fy, fw, fh, 8);
-    }
-
-    const barX = bx + 16;
-    const barY = by + bh - 10;
-    const barW = bw - 32;
-    const ratio = subDurationMs > 0 ? Math.max(0, Math.min(1, 1 - subElapsedMs / subDurationMs)) : 0;
-
-    bannerGfx.fillStyle(0x334155, 0.9);
-    bannerGfx.fillRoundedRect(barX, barY, barW, 5, 3);
-    if (ratio > 0 && subPhase !== 'MATCH_OVER') {
-      const barCol = subPhase === 'SHAKE' ? 0xf97316 : (showSafeFlag ? safeTile.color : 0xfacc15);
-      bannerGfx.fillStyle(barCol, 1);
-      bannerGfx.fillRoundedRect(barX, barY, barW * ratio, 5, 3);
-    }
-
-    if (context && context.isSoloMode) {
-      bannerWaveText.setText(`WAVE ${wave}  ·  최고 ${bestWave}`);
-    } else {
-      bannerWaveText.setText(`WAVE ${wave}  ·  생존 ${(myAlive ? 1 : 0) + (otherAlive ? 1 : 0)}/2`);
-    }
-
-    if (subPhase === 'READY') {
-      bannerMainText.setText(wave === 1 ? '준비하세요!' : `WAVE ${wave} 시작!`);
-      bannerMainText.setColor('#f8fafc');
-      bannerSubText.setText('잠시 후 안전한 색이 공개됩니다');
-    } else if (subPhase === 'ANNOUNCE' && safeTile) {
-      bannerMainText.setText(`안전: ${safeTile.label}!`);
-      bannerMainText.setColor('#fef08a');
-      const sec = Math.max(0, (subDurationMs - subElapsedMs) / 1000).toFixed(1);
-      bannerSubText.setText(`이동하세요! (${sec}초 후 흔들림)`);
-    } else if (subPhase === 'SHAKE' && safeTile) {
-      bannerMainText.setText(`${safeTile.label} 빼고 추락!`);
-      bannerMainText.setColor('#fb923c');
-      bannerSubText.setText('지금 바로 안전한 발판으로 점프!');
-    } else if (subPhase === 'DROP' && safeTile) {
-      bannerMainText.setText('용암으로 추락!');
-      bannerMainText.setColor('#f87171');
-      bannerSubText.setText(`안전한 발판: ${safeTile.label}`);
-    } else if (subPhase === 'HOLD' && safeTile) {
-      bannerMainText.setText(myAlive ? '생존!' : '탈락...');
-      bannerMainText.setColor(myAlive ? '#4ade80' : '#f87171');
-      bannerSubText.setText('잠시 후 모든 발판이 올라옵니다');
-    } else if (subPhase === 'RISE') {
-      bannerMainText.setText('발판 복구 중');
-      bannerMainText.setColor('#e2e8f0');
-      bannerSubText.setText(`다음 WAVE ${wave + 1} 준비!`);
-    } else if (subPhase === 'MATCH_OVER' && matchResult) {
-      bannerMainText.setText(matchResult.title);
-      bannerMainText.setColor('#4ade80');
-      bannerSubText.setText(matchResult.sub);
-    }
-  }
-
-  // ===== 결과 / 혼자하기 게임오버 오버레이 =====
-  function createOverlay(scene) {
-    overlayGfx = scene.add.graphics().setDepth(2000).setVisible(false);
-
-    overlayTitleText = scene.add.text(360, 206, '', {
-      fontSize: '30px',
-      fontFamily: 'Malgun Gothic, sans-serif',
-      fontStyle: 'bold',
-      color: '#ffffff'
-    }).setOrigin(0.5).setDepth(2010).setVisible(false);
-
-    overlaySubText = scene.add.text(360, 246, '', {
-      fontSize: '16px',
-      fontFamily: 'Malgun Gothic, sans-serif',
-      color: '#e2e8f0'
-    }).setOrigin(0.5).setDepth(2010).setVisible(false);
-
-    overlayBestText = scene.add.text(360, 274, '', {
-      fontSize: '14px',
-      fontFamily: 'Malgun Gothic, sans-serif',
-      fontStyle: 'bold',
-      color: '#fde047'
-    }).setOrigin(0.5).setDepth(2010).setVisible(false);
-
-    restartBtnGfx = scene.add.graphics().setDepth(2005).setVisible(false);
-    restartBtnText = scene.add.text(360, 316, '다시 하기 (R / Enter)', {
-      fontSize: '16px',
       fontFamily: 'Malgun Gothic, sans-serif',
       fontStyle: 'bold',
       color: '#0f172a'
-    }).setOrigin(0.5).setDepth(2015).setVisible(false);
+    }).setOrigin(0.5);
 
-    restartBtnZone = scene.add.zone(360, 316, 200, 44)
-      .setDepth(2020)
-      .setInteractive({ useHandCursor: true })
-      .setVisible(false);
+    flagSubText = scene.add.text(14, 10, 'WAVE 1', {
+      fontSize: '11px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      fontStyle: 'bold',
+      color: '#475569'
+    }).setOrigin(0.5);
 
-    restartBtnZone.on('pointerdown', () => {
-      if (context && context.isSoloMode && subPhase === 'MATCH_OVER') {
-        restartSoloGame();
-      }
+    flagContainer.add([flagBg, flagSwatch, flagBarBg, flagBarFill, flagSymbolText, flagTitleText, flagSubText]);
+    updateFlagUI();
+  }
+
+  function updateFlagUI() {
+    if (!flagContainer || !flagBg) return;
+    const isDark = currentTheme === 'dark';
+    const tile = tiles[safeIdx] || tiles[0];
+    const progress = phaseDuration > 0 ? Math.max(0, Math.min(1, 1 - phaseTimer / phaseDuration)) : 1;
+    const urgent = wavePhase === 'WARN' && phaseTimer <= Math.min(1.0, phaseDuration * 0.5) && Math.floor(waveAnimTime * 10) % 2 === 0;
+
+    flagBg.clear();
+    flagBg.fillStyle(isDark ? 0x1e293b : 0xffffff, 0.96);
+    flagBg.fillRoundedRect(-114, -26, 228, 52, 14);
+    flagBg.lineStyle(urgent ? 3.5 : 2, urgent ? 0xef4444 : (isDark ? 0x64748b : 0xcbd5e1), 1);
+    flagBg.strokeRoundedRect(-114, -26, 228, 52, 14);
+
+    flagSwatch.clear();
+    const showSafeColor = wavePhase === 'WARN' || wavePhase === 'DROP' || wavePhase === 'HOLD';
+    const swatchColor = showSafeColor ? tile.color : (isDark ? 0x334155 : 0xe2e8f0);
+    flagSwatch.fillStyle(swatchColor, 1);
+    flagSwatch.fillRoundedRect(-98, -20, 40, 36, 9);
+    flagSwatch.lineStyle(2, 0x0f172a, 0.45);
+    flagSwatch.strokeRoundedRect(-98, -20, 40, 36, 9);
+
+    if (showSafeColor) {
+      flagSymbolText.setText(tile.symbol).setColor(tile.textColor);
+    } else {
+      flagSymbolText.setText('?').setColor(isDark ? '#cbd5e1' : '#64748b');
+    }
+
+    flagTitleText.setColor(isDark ? '#f8fafc' : '#0f172a');
+    flagSubText.setColor(isDark ? '#cbd5e1' : '#475569');
+
+    let barColor = 0x22c55e;
+    if (wavePhase === 'PREP') {
+      flagTitleText.setText('발판 안전 · 준비');
+      flagSubText.setText(`WAVE ${wave} 곧 시작`);
+      barColor = 0x38bdf8;
+    } else if (wavePhase === 'WARN') {
+      flagTitleText.setText(`안전: ${tile.name} ${tile.symbol}`);
+      flagSubText.setText(`WAVE ${wave} · ${Math.max(0.1, phaseTimer).toFixed(1)}초`);
+      barColor = urgent ? 0xef4444 : tile.color;
+    } else if (wavePhase === 'DROP' || wavePhase === 'HOLD') {
+      flagTitleText.setText(`생존 발판: ${tile.name} ${tile.symbol}`);
+      flagSubText.setText(wavePhase === 'DROP' ? '발판 하강!' : '버티세요!');
+      barColor = 0xf97316;
+    } else {
+      flagTitleText.setText('발판 복귀 중...');
+      flagSubText.setText(`WAVE ${wave} 클리어`);
+      barColor = 0x22c55e;
+    }
+
+    flagBarBg.clear();
+    flagBarBg.fillStyle(isDark ? 0x0f172a : 0xe2e8f0, 1);
+    flagBarBg.fillRoundedRect(-50, 18, 152, 5, 3);
+
+    flagBarFill.clear();
+    flagBarFill.fillStyle(barColor, 1);
+    flagBarFill.fillRoundedRect(-50, 18, Math.max(4, 152 * (1 - progress)), 5, 3);
+  }
+
+  function buildSoloOverlay(scene) {
+    soloOverlay = scene.add.container(CENTER_X, CENTER_Y).setDepth(1200).setVisible(false);
+    const panel = scene.add.graphics();
+    panel.fillStyle(0x0f172a, 0.86);
+    panel.fillRoundedRect(-175, -72, 350, 144, 16);
+    panel.lineStyle(2.5, 0xf97316, 1);
+    panel.strokeRoundedRect(-175, -72, 350, 144, 16);
+
+    soloTitleText = scene.add.text(0, -28, '🌋 용암에 빠졌습니다!', {
+      fontSize: '23px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      fontStyle: 'bold',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    soloSubText = scene.add.text(0, 12, '', {
+      fontSize: '15px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      fontStyle: 'bold',
+      color: '#fde047'
+    }).setOrigin(0.5);
+
+    const hint = scene.add.text(0, 44, 'R 또는 Enter 키로 다시 도전', {
+      fontSize: '13px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      color: '#cbd5e1'
+    }).setOrigin(0.5);
+
+    soloOverlay.add([panel, soloTitleText, soloSubText, hint]);
+  }
+
+  function showSoloGameOver() {
+    if (!isSolo || !soloOverlay) return;
+    if (wave > soloBestWave) {
+      soloBestWave = wave;
+      saveBestWave(soloBestWave);
+    }
+    soloSubText.setText(`생존 Wave ${wave} (${soloSurvivalTime.toFixed(1)}초) · 최고 Wave ${soloBestWave}`);
+    soloOverlay.setVisible(true);
+  }
+
+  // ===== 이펙트 =====
+  function spawnShockwave(x, y, radius, color) {
+    shockwaves.push({
+      x,
+      y,
+      radius: radius || SHOCKWAVE_RADIUS,
+      color: color || 0xfacc15,
+      age: 0,
+      maxAge: SHOCKWAVE_DURATION
     });
   }
 
-  function showMatchOverlay(result) {
-    if (!overlayGfx) return;
-    overlayGfx.clear();
-    overlayGfx.fillStyle(0x0f172a, 0.72);
-    overlayGfx.fillRect(0, 0, 720, 480);
-    overlayGfx.fillStyle(0x1e293b, 0.94);
-    overlayGfx.fillRoundedRect(175, 162, 370, 192, 16);
-    overlayGfx.lineStyle(3, result.isDraw ? 0xfacc15 : (result.isWin ? 0x22c55e : 0xf43f5e), 1);
-    overlayGfx.strokeRoundedRect(175, 162, 370, 192, 16);
-    overlayGfx.setVisible(true);
-
-    overlayTitleText.setText(result.title).setVisible(true);
-    overlaySubText.setText(result.sub).setVisible(true);
-
-    const isSolo = context && context.isSoloMode;
-    if (isSolo) {
-      overlayBestText.setText(`최고 기록: ${bestWave} 라운드 생존`).setVisible(true);
-      restartBtnGfx.clear();
-      restartBtnGfx.fillStyle(0x22c55e, 1);
-      restartBtnGfx.fillRoundedRect(260, 294, 200, 44, 10);
-      restartBtnGfx.setVisible(true);
-      restartBtnText.setVisible(true);
-      restartBtnZone.setVisible(true);
-    } else {
-      overlayBestText.setText('잠시 후 결과 화면으로 이동합니다...').setVisible(true);
-      restartBtnGfx.setVisible(false);
-      restartBtnText.setVisible(false);
-      restartBtnZone.setVisible(false);
+  function spawnLavaSplash(x, y, count = 14) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 45 + Math.random() * 115;
+      airParticles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: -100 - Math.random() * 145,
+        age: 0,
+        maxAge: 0.42 + Math.random() * 0.28,
+        size: 3 + Math.random() * 4,
+        color: i % 3 === 0 ? 0xfef08a : (i % 2 === 0 ? 0xf97316 : 0xef4444)
+      });
     }
   }
 
-  function hideMatchOverlay() {
-    if (overlayGfx) overlayGfx.setVisible(false);
-    if (overlayTitleText) overlayTitleText.setVisible(false);
-    if (overlaySubText) overlaySubText.setVisible(false);
-    if (overlayBestText) overlayBestText.setVisible(false);
-    if (restartBtnGfx) restartBtnGfx.setVisible(false);
-    if (restartBtnText) restartBtnText.setVisible(false);
-    if (restartBtnZone) restartBtnZone.setVisible(false);
+  function drawStunStars(gfx, px, py, wz, timeSec) {
+    const sy = py - 74 - wz;
+    gfx.lineStyle(2, 0xfef08a, 0.7);
+    gfx.strokeEllipse(px, sy, 34, 12);
+
+    for (let i = 0; i < 3; i++) {
+      const ang = timeSec * 6.5 + (i * Math.PI * 2) / 3;
+      const sx = px + Math.cos(ang) * 17;
+      const oy = sy + Math.sin(ang) * 6;
+      const pts = [
+        { x: sx, y: oy - 5 },
+        { x: sx + 4, y: oy },
+        { x: sx, y: oy + 5 },
+        { x: sx - 4, y: oy }
+      ];
+      gfx.fillStyle(i === 0 ? 0xffffff : 0xfacc15, 1);
+      gfx.fillPoints(pts, true);
+    }
   }
 
-  // ===== 사선 2.5D 아바타 동기화 =====
-  function syncAvatarTransform(avatar, wx, wy, wz, isFalling, groundTile) {
-    if (!avatar) return;
-    const scr = worldToScreen(wx, wy, 0);
-    const groundWz = groundTile ? groundTile.wz : 0;
+  function drawEffects(dt, timeSec) {
+    if (groundFxGfx) {
+      groundFxGfx.clear();
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        sw.age += dt;
+        if (sw.age >= sw.maxAge) {
+          shockwaves.splice(i, 1);
+          continue;
+        }
+        const u = sw.age / sw.maxAge;
+        const ease = 1 - Math.pow(1 - u, 2.2);
+        const rx = 14 + (sw.radius - 14) * ease;
+        const ry = rx * HEX_SY;
+        const alpha = (1 - u) * 0.92;
 
-    if (isFalling) {
-      avatar.container.setPosition(scr.x, scr.y - 33);
-      avatar.container.setDepth(-1000 + wy + 2);
-      avatar.shadow.setVisible(false);
-    } else {
-      avatar.container.setPosition(scr.x, scr.y - 33 - groundWz);
-      avatar.container.setDepth(wy);
+        groundFxGfx.lineStyle(Math.max(2, 8 * (1 - u)), sw.color, alpha);
+        groundFxGfx.strokeEllipse(sw.x, sw.y, rx * 2, ry * 2);
 
-      if (!groundTile) {
-        avatar.shadow.setVisible(false);
-      } else {
-        avatar.shadow.setVisible(true);
-        const lift = Math.max(0, wz - groundWz);
-        const liftRatio = Math.min(1, lift / 110);
-        const baseScale = Math.max(0.38, 1 - liftRatio * 0.58);
-        avatar.shadow.setScale(baseScale, baseScale);
-        avatar.shadow.setAlpha((currentTheme === 'dark' ? 0.34 : 0.25) * (1 - liftRatio * 0.65));
+        groundFxGfx.lineStyle(2, 0xffffff, alpha * 0.75);
+        groundFxGfx.strokeEllipse(sw.x, sw.y, rx * 1.82, ry * 1.82);
       }
     }
+
+    if (airFxGfx) {
+      airFxGfx.clear();
+
+      // 용암 튀는 입자
+      for (let i = airParticles.length - 1; i >= 0; i--) {
+        const p = airParticles[i];
+        p.age += dt;
+        if (p.age >= p.maxAge) {
+          airParticles.splice(i, 1);
+          continue;
+        }
+        p.vy += 520 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        const alpha = 1 - p.age / p.maxAge;
+        airFxGfx.fillStyle(p.color, alpha);
+        airFxGfx.fillCircle(p.x, p.y, p.size * (0.45 + 0.55 * alpha));
+      }
+
+      // 내 스턴 별
+      if (myAlive && !myFalling && isLocalStunned()) {
+        drawStunStars(airFxGfx, myX, myY, myWz, timeSec);
+      }
+
+      // 원격 스턴 별
+      remotes.forEach((r) => {
+        if (!r.spectating && r.alive && !r.falling && (r.stunned || performance.now() < r.stunUntil)) {
+          drawStunStars(airFxGfx, r.x, r.y, r.wz, timeSec);
+        }
+      });
+    }
   }
 
-  // ===== 네트워크 전송 =====
-  function sendMyPosition(movingFlag) {
+  // ===== 네트워크 & 매치 판정 =====
+  function getAliveEntries() {
+    const list = [];
+    if (!mySpectating && myAlive) {
+      list.push({ id: context.myId, label: context.myLabel || (isHost ? '방장' : 'P?') });
+    }
+    remotes.forEach((r) => {
+      if (!r.spectating && r.alive) {
+        list.push({ id: r.id, label: r.label || 'P?' });
+      }
+    });
+    return list;
+  }
+
+  function recordElimination(id, label) {
+    if (!id) return;
+    if (!eliminatedInWave.some((item) => item.id === id)) {
+      eliminatedInWave.push({ id, label: label || 'P?' });
+    }
+  }
+
+  function computeResultSummary(fromDisconnect) {
+    const aliveList = getAliveEntries();
+    if (startedWithCount <= 1) {
+      return `용암에 빠졌습니다! (생존 Wave ${wave})`;
+    }
+    if (aliveList.length === 1) {
+      return `🏆 우승: ${aliveList[0].label}${fromDisconnect ? ' (상대 퇴장)' : '!'}`;
+    }
+    if (aliveList.length === 0) {
+      const names = eliminatedInWave.map((e) => e.label);
+      if (names.length >= 2) {
+        return `💥 동시 탈락 무승부! (${names.join(', ')})`;
+      }
+      return '💥 전원 탈락! 무승부';
+    }
+    return '';
+  }
+
+  function checkMatchEnd(fromDisconnect = false) {
+    if (isSolo || !isHost || !context || matchFinishScheduled) return;
+    const aliveCount = getAliveEntries().length;
+    const shouldEnd = startedWithCount <= 1 ? aliveCount === 0 : aliveCount <= 1;
+    if (!shouldEnd) return;
+
+    matchFinishScheduled = true;
+    const delayMs = fromDisconnect ? 350 : 850;
+    matchFinishTimer = setTimeout(() => {
+      matchFinishTimer = null;
+      if (!context || !context.isHost || isSolo) return;
+      const summary = computeResultSummary(fromDisconnect) || '라운드 종료!';
+      if (typeof context.finishMatch === 'function') {
+        context.finishMatch({ summary });
+      }
+    }, delayMs);
+  }
+
+  function sendMyMove(force = false, moving = false) {
     if (!context || !context.isPeerConnected() || typeof context.sendMove !== 'function') return;
-    lastSentDir = myDir;
-    lastSentMoving = !!movingFlag;
-    lastSentFalling = myIsFalling;
-    lastSentAir = !myOnGround;
-    lastSentSlamState = slamState;
-    lastSentRecover = mySlamRecoverTimer > 0;
+    const stunned = isLocalStunned();
+    const isAir = myWz > 1;
+    const sig = `${myDir}|${moving ? 1 : 0}|${mySlamming ? 1 : 0}|${myFalling ? 1 : 0}|${myAlive ? 1 : 0}|${stunned ? 1 : 0}|${isAir ? 1 : 0}`;
+    const now = performance.now();
+    if (!force && sig === lastSentSig && now - lastSendMs < 48) return;
+    if (!force && !moving && !isAir && !myFalling && sig === lastSentSig) return;
+
+    lastSendMs = now;
+    lastSentSig = sig;
     context.sendMove({
-      wx: Math.round(myWx * 10) / 10,
-      wy: Math.round(myWy * 10) / 10,
+      x: Math.round(myX * 10) / 10,
+      y: Math.round(myY * 10) / 10,
       wz: Math.round(myWz * 10) / 10,
       dir: myDir,
-      moving: lastSentMoving,
-      falling: myIsFalling,
+      moving: !!moving,
+      slamming: mySlamming,
+      falling: myFalling,
       alive: myAlive,
-      slamState,
-      recover: lastSentRecover
+      spectating: mySpectating,
+      stunned
     });
   }
 
-  function sendWaveState() {
-    if (!context || context.isSoloMode || !context.isHost || typeof context.sendGameEvent !== 'function') return;
-    context.sendGameEvent({
-      event: 'waveState',
-      wave,
-      waveCleared,
-      subPhase,
-      safeTileId,
-      subDurationMs,
-      elapsedMs: Math.round(subElapsedMs),
-      hostAlive: myAlive,
-      clientAlive: otherAlive,
-      matchResult
-    });
-  }
+  function applyWaveState(nextWave, nextPhase, nextSafeIdx, durationSec) {
+    wave = nextWave;
+    wavePhase = nextPhase;
+    safeIdx = Math.max(0, Math.min(tiles.length - 1, nextSafeIdx));
+    phaseDuration = Math.max(0.1, durationSec);
+    phaseTimer = phaseDuration;
 
-  function resetLocalPlayer() {
-    const spawn = getMySpawn();
-    myWx = spawn.wx;
-    myWy = spawn.wy;
-    myWz = 0;
-    myVz = 0;
-    myDir = 'down';
-    myOnGround = true;
-    myIsFalling = false;
-    myFallVx = 0;
-    myFallVy = 0;
-    mySplashed = false;
-    myAlive = true;
-    myEliminatedSent = false;
-    coyoteTimer = COYOTE_TIME;
-    jumpBufferTimer = 0;
-
-    slamState = 'none';
-    slamDelayTimer = 0;
-    slamWindupTimer = 0;
-    slamCooldownTimer = 0;
-    mySlamRecoverTimer = 0;
-    mySlamSplash = false;
-    myStunTimer = 0;
-    myStunImmuneTimer = 0;
-
-    if (context && context.myAvatar) {
-      context.myAvatar.container.setVisible(true);
-      context.myAvatar.container.setAlpha(1);
-      context.myAvatar.bodyGroup.setPosition(0, 0);
-      context.myAvatar.bodyGroup.setScale(1, 1);
-      context.myAvatar.bodyGroup.setRotation(0);
-      context.myAvatar.tag.setVisible(true);
-      context.myAvatar.tag.setY(-49);
-      context.myAvatar.shadow.setVisible(true);
-      context.myAvatar.dir = null;
-      context.myAvatar.walkPhase = 0;
-      context.myAvatar.walkBlend = 0;
-      context.myAvatar.turnPop = 0;
-      if (typeof context.setAvatarDirection === 'function') {
-        context.setAvatarDirection(context.myAvatar, 'down', false);
-      }
-      syncAvatarTransform(context.myAvatar, myWx, myWy, 0, false, tileById.white || null);
-    }
-    sendMyPosition(false);
-  }
-
-  function resetOtherPlayer() {
-    const otherSpawn = getOtherSpawn();
-    otherWx = otherTargetWx = otherSpawn.wx;
-    otherWy = otherTargetWy = otherSpawn.wy;
-    otherWz = otherTargetWz = 0;
-    otherDir = 'down';
-    otherIsMoving = false;
-    otherIsFalling = false;
-    otherSlamState = 'none';
-    otherWindupElapsed = 0;
-    otherIsRecovering = false;
-    otherStunTimer = 0;
-    otherSplashed = false;
-    otherAlive = !!(context && context.isPeerConnected());
-    otherLastPacketTime = 0;
-
-    if (context && context.otherAvatar) {
-      context.otherAvatar.container.setVisible(!!(context && context.isPeerConnected()));
-      context.otherAvatar.container.setAlpha(1);
-      context.otherAvatar.bodyGroup.setPosition(0, 0);
-      context.otherAvatar.bodyGroup.setScale(1, 1);
-      context.otherAvatar.bodyGroup.setRotation(0);
-      context.otherAvatar.tag.setVisible(true);
-      context.otherAvatar.tag.setY(-49);
-      context.otherAvatar.dir = null;
-      context.otherAvatar.walkPhase = 0;
-      context.otherAvatar.walkBlend = 0;
-      context.otherAvatar.turnPop = 0;
-      if (typeof context.setAvatarDirection === 'function') {
-        context.setAvatarDirection(context.otherAvatar, 'down', false);
-      }
-      syncAvatarTransform(context.otherAvatar, otherWx, otherWy, 0, false, tileById.white || null);
-    }
-  }
-
-  // ===== 라운드 상태 전환 =====
-  function enterSubPhase(nextSub, durationMs, nextSafeId = safeTileId) {
-    subPhase = nextSub;
-    subElapsedMs = 0;
-    subDurationMs = durationMs;
-    safeTileId = nextSafeId;
-    lastShakeTickIndex = -1;
-
-    if (nextSub === 'READY') {
-      resetTilesState();
-      dropSplashPlayed = false;
-    } else if (nextSub === 'ANNOUNCE') {
-      lastSafeTileId = nextSafeId;
-      playSfx('announce');
-    } else if (nextSub === 'DROP') {
+    if (wavePhase === 'WARN') {
+      eliminatedInWave = [];
       tiles.forEach((t) => {
-        t.startWz = t.wz;
-        t.targetWz = t.id === safeTileId ? 0 : -SINK_DEPTH;
-        t.shakeX = 0;
-        t.shakeY = 0;
-        t.splashed = false;
-      });
-      dropSplashPlayed = false;
-      playSfx('drop');
-    } else if (nextSub === 'HOLD') {
-      tiles.forEach((t) => {
-        t.wz = t.id === safeTileId ? 0 : -SINK_DEPTH;
+        t.state = 'IDLE';
+        t.solid = true;
+        t.sinkOffset = 0;
         t.shakeX = 0;
         t.shakeY = 0;
       });
-    } else if (nextSub === 'RISE') {
+    } else if (wavePhase === 'PREP') {
       tiles.forEach((t) => {
-        t.startWz = t.wz;
-        t.targetWz = 0;
+        t.state = 'IDLE';
+        t.solid = true;
+        t.sinkOffset = 0;
         t.shakeX = 0;
         t.shakeY = 0;
       });
-      playSfx('rise');
-    }
-
-    sendWaveState();
-  }
-
-  function finishWithMatchResult(result) {
-    if (subPhase === 'MATCH_OVER') return;
-    matchResult = result;
-    subPhase = 'MATCH_OVER';
-    subElapsedMs = 0;
-    subDurationMs = 0;
-    matchOverDelayMs = 3100;
-    pendingEvalTimer = 0;
-    myStunTimer = 0;
-    otherStunTimer = 0;
-
-    const viewResult = buildPersonalResult(result);
-    showMatchOverlay(viewResult);
-    if (viewResult.isWin) {
-      playSfx('win');
-      spawnConfettiBurst(sceneRef);
-    } else if (!viewResult.isDraw) {
-      playSfx('lose');
-    }
-
-    sendWaveState();
-  }
-
-  function buildPersonalResult(raw) {
-    if (!context || context.isSoloMode) return raw;
-    if (raw.isDraw) {
-      return { ...raw, isWin: false };
-    }
-    const myRole = getMyRole();
-    const isWin = raw.winnerRole === myRole;
-    return {
-      ...raw,
-      isWin,
-      title: isWin ? '🏆 승리!' : '💀 탈락...',
-      sub: raw.summary
-    };
-  }
-
-  function evaluateMultiplayerOutcome() {
-    if (!context || context.isSoloMode || !context.isHost || subPhase === 'MATCH_OVER') return;
-
-    if (!myAlive && !otherAlive) {
-      finishWithMatchResult({
-        title: '🤝 무승부!',
-        sub: '동시에 용암에 빠졌습니다!',
-        summary: '무승부 (동시 탈락)',
-        isDraw: true,
-        winnerRole: null
-      });
-    } else if (myAlive && !otherAlive) {
-      finishWithMatchResult({
-        title: '🏆 승리!',
-        sub: '방장이 끝까지 살아남았습니다!',
-        summary: '우승: 방장 (참가자 탈락)',
-        isDraw: false,
-        winnerRole: 'host'
-      });
-    } else if (!myAlive && otherAlive) {
-      finishWithMatchResult({
-        title: '💀 탈락...',
-        sub: '참가자가 끝까지 살아남았습니다!',
-        summary: '우승: 참가자 (방장 탈락)',
-        isDraw: false,
-        winnerRole: 'client'
-      });
-    }
-  }
-
-  function handleLocalElimination() {
-    if (!myAlive) return;
-    myAlive = false;
-    myIsFalling = false;
-    myStunTimer = 0;
-    slamState = 'none';
-    if (context && context.myAvatar) {
-      context.myAvatar.container.setVisible(false);
-    }
-
-    if (context && context.isSoloMode) {
-      if (waveCleared > bestWave) {
-        bestWave = waveCleared;
-        saveBestWave(bestWave);
-      }
-      finishWithMatchResult({
-        title: '💀 게임 오버!',
-        sub: `${myFallReason} (WAVE ${wave} · 생존 ${waveCleared}라운드)`,
-        summary: `생존 ${waveCleared}라운드`,
-        isDraw: false,
-        isWin: false,
-        winnerRole: null
-      });
-      return;
-    }
-
-    if (!myEliminatedSent && context && typeof context.sendGameEvent === 'function') {
-      myEliminatedSent = true;
-      context.sendGameEvent({
-        event: 'playerEliminated',
-        role: getMyRole(),
-        wave
-      });
-    }
-    playSfx('lose');
-
-    if (context && context.isHost) {
-      if (!otherAlive) {
-        evaluateMultiplayerOutcome();
-      } else {
-        pendingEvalTimer = 0.25;
-      }
-    }
-  }
-
-  function advanceWaveTimeline(dtMs) {
-    subElapsedMs += dtMs;
-
-    if (subPhase === 'READY') {
-      if (isAuthority() && subElapsedMs >= subDurationMs) {
-        enterSubPhase('ANNOUNCE', getAnnounceMs(wave), pickSafeTileId());
-      }
-    } else if (subPhase === 'ANNOUNCE') {
-      if (isAuthority() && subElapsedMs >= subDurationMs) {
-        enterSubPhase('SHAKE', getShakeMs(wave), safeTileId);
-      }
-    } else if (subPhase === 'SHAKE') {
-      const progress = Math.min(1, subElapsedMs / Math.max(1, subDurationMs));
-      const amp = 2 + progress * 4.5;
-      const tickIdx = Math.floor(subElapsedMs / 160);
-      if (tickIdx !== lastShakeTickIndex) {
-        lastShakeTickIndex = tickIdx;
-        playSfx('tick');
-      }
+    } else if (wavePhase === 'DROP') {
       tiles.forEach((t) => {
-        if (t.id !== safeTileId) {
-          t.shakeX = (Math.random() * 2 - 1) * amp;
-          t.shakeY = (Math.random() * 2 - 1) * (amp * 0.45);
+        if (t.id !== safeIdx) {
+          t.state = 'SINK';
+          t.shakeX = 0;
+          t.shakeY = 0;
         } else {
+          t.state = 'IDLE';
+          t.solid = true;
+          t.sinkOffset = 0;
+        }
+      });
+    } else if (wavePhase === 'HOLD') {
+      tiles.forEach((t) => {
+        if (t.id !== safeIdx) {
+          t.state = 'SINK';
+          t.solid = false;
+          t.sinkOffset = MAX_SINK_OFFSET;
+          t.shakeX = 0;
+          t.shakeY = 0;
+        } else {
+          t.state = 'IDLE';
+          t.solid = true;
+          t.sinkOffset = 0;
+        }
+      });
+    } else if (wavePhase === 'RISE') {
+      tiles.forEach((t) => {
+        if (t.id !== safeIdx) {
+          t.state = 'RISE';
           t.shakeX = 0;
           t.shakeY = 0;
         }
       });
+    }
 
-      if (isAuthority() && subElapsedMs >= subDurationMs) {
-        enterSubPhase('DROP', 420, safeTileId);
+    updateFlagUI();
+  }
+
+  function broadcastWaveState() {
+    if (isSolo || !isHost || !context || !context.isPeerConnected()) return;
+    context.sendGameEvent({
+      ev: 'wave',
+      wave,
+      wavePhase,
+      safeIdx,
+      durationMs: Math.round(phaseTimer * 1000)
+    });
+  }
+
+  function updateWaveMachine(dt) {
+    phaseTimer -= dt;
+    const warnDur = getWarnDuration(wave);
+    const shakeWindow = Math.min(1.0, warnDur * 0.5);
+
+    // 타일 연출 갱신
+    tiles.forEach((t) => {
+      if (wavePhase === 'WARN' && t.id !== safeIdx && phaseTimer <= shakeWindow) {
+        t.state = 'SHAKE';
+        const intensity = 1.6 + 2.4 * (1 - Math.max(0, phaseTimer) / Math.max(0.01, shakeWindow));
+        t.shakeX = (Math.random() - 0.5) * 2 * intensity;
+        t.shakeY = (Math.random() - 0.5) * 1.4 * intensity;
+      } else {
+        t.shakeX = 0;
+        t.shakeY = 0;
       }
-    } else if (subPhase === 'DROP') {
-      const p = Math.min(1, subElapsedMs / Math.max(1, subDurationMs));
-      const eased = p * p;
-      tiles.forEach((t) => {
-        if (t.id !== safeTileId) {
-          t.wz = t.startWz + (t.targetWz - t.startWz) * eased;
-          if (t.wz <= -34 && !t.splashed) {
-            t.splashed = true;
-            spawnLavaSplash(sceneRef, t.wx, t.wy, 1.35, true);
-            if (!dropSplashPlayed) {
-              dropSplashPlayed = true;
-              playSfx('splash');
-            }
-          }
-        }
-      });
-      if (isAuthority() && subElapsedMs >= subDurationMs) {
-        enterSubPhase('HOLD', getHoldMs(wave), safeTileId);
+
+      if (wavePhase === 'DROP' && t.id !== safeIdx) {
+        const u = Math.max(0, Math.min(1, 1 - phaseTimer / Math.max(0.01, phaseDuration)));
+        t.sinkOffset = MAX_SINK_OFFSET * (u * u);
+        t.solid = t.sinkOffset < 16;
+      } else if (wavePhase === 'RISE' && t.id !== safeIdx) {
+        const u = Math.max(0, Math.min(1, 1 - phaseTimer / Math.max(0.01, phaseDuration)));
+        const eased = 1 - Math.pow(1 - u, 2);
+        t.sinkOffset = MAX_SINK_OFFSET * (1 - eased);
+        t.solid = t.sinkOffset <= 18;
       }
-    } else if (subPhase === 'HOLD') {
-      if (isAuthority() && subElapsedMs >= subDurationMs) {
-        if (myAlive) {
-          waveCleared += 1;
-          if (context && context.isSoloMode && waveCleared > bestWave) {
-            bestWave = waveCleared;
-            saveBestWave(bestWave);
-          }
-        }
-        enterSubPhase('RISE', 650, safeTileId);
-      }
-    } else if (subPhase === 'RISE') {
-      const p = Math.min(1, subElapsedMs / Math.max(1, subDurationMs));
-      const eased = 1 - Math.pow(1 - p, 3);
-      tiles.forEach((t) => {
-        if (t.id !== safeTileId) {
-          t.wz = t.startWz + (0 - t.startWz) * eased;
-        }
-      });
-      if (isAuthority() && subElapsedMs >= subDurationMs) {
-        wave += 1;
-        enterSubPhase('READY', 900, null);
+    });
+
+    // 단계 전환 (혼자 플레이 또는 방장만 결정)
+    if (phaseTimer <= 0 && (isSolo || isHost)) {
+      if (wavePhase === 'PREP') {
+        const nextSafe = pickNextSafeIndex();
+        applyWaveState(wave, 'WARN', nextSafe, getWarnDuration(wave));
+        broadcastWaveState();
+      } else if (wavePhase === 'WARN') {
+        applyWaveState(wave, 'DROP', safeIdx, 0.42);
+        broadcastWaveState();
+      } else if (wavePhase === 'DROP') {
+        applyWaveState(wave, 'HOLD', safeIdx, getHoldDuration(wave));
+        broadcastWaveState();
+      } else if (wavePhase === 'HOLD') {
+        applyWaveState(wave, 'RISE', safeIdx, 0.85);
+        broadcastWaveState();
+      } else if (wavePhase === 'RISE') {
+        applyWaveState(wave + 1, 'PREP', safeIdx, 0.85);
+        broadcastWaveState();
       }
     }
   }
 
-  function restartSoloGame() {
-    hideMatchOverlay();
-    wave = 1;
-    waveCleared = 0;
-    matchResult = null;
-    safeTileId = null;
-    lastSafeTileId = null;
-    finishSent = false;
-    pendingEvalTimer = 0;
-    resetTilesState();
-    resetLocalPlayer();
-    enterSubPhase('READY', 1400, null);
+  function triggerLocalFall() {
+    if (!myAlive || myFalling || mySpectating) return;
+    myFalling = true;
+    myAlive = false;
+    mySlamming = false;
+    mySlamHangTimer = 0;
+    myVz = -140;
+    myFallTimer = FALL_DURATION_SEC;
+    myKnockVx = 0;
+    myKnockVy = 0;
+
+    spawnLavaSplash(myX, myY, 18);
+    if (currentScene) currentScene.cameras.main.shake(150, 0.008);
+
+    recordElimination(context.myId, context.myLabel || (isHost ? '방장' : 'P?'));
+    sendMyMove(true, false);
+
+    if (!isSolo && context.isPeerConnected()) {
+      context.sendGameEvent({ ev: 'elim', wave });
+    }
+    if (isHost && !isSolo) {
+      checkMatchEnd(false);
+    }
   }
 
-  // ===== 외부 생명주기 API =====
+  function triggerGroundPoundLanding() {
+    mySlamming = false;
+    myVz = 0;
+    myWz = 0;
+
+    const landedTile = findSolidTileAt(myX, myY);
+    if (!landedTile) {
+      // 이미 빠진 용암 위를 찍으면 충격파 없이 그대로 추락
+      triggerLocalFall();
+      return;
+    }
+
+    spawnShockwave(myX, myY, SHOCKWAVE_RADIUS, 0xfacc15);
+    if (currentScene) currentScene.cameras.main.shake(120, 0.006);
+
+    if (!isSolo && context.isPeerConnected()) {
+      context.sendGameEvent({
+        ev: 'slam',
+        x: Math.round(myX * 10) / 10,
+        y: Math.round(myY * 10) / 10,
+        radius: SHOCKWAVE_RADIUS
+      });
+    }
+  }
+
+  function registerRemote(player) {
+    if (!player || !player.id || !context || player.id === context.myId) return null;
+    let r = remotes.get(player.id);
+    if (!r) {
+      const sp = getSpawnForSlot(player.slot);
+      r = {
+        id: player.id,
+        slot: player.slot || 2,
+        label: player.label || 'P?',
+        x: sp.x,
+        y: sp.y,
+        targetX: sp.x,
+        targetY: sp.y,
+        wz: 0,
+        targetWz: 0,
+        dir: 'down',
+        isMoving: false,
+        slamming: false,
+        falling: false,
+        alive: true,
+        spectating: false,
+        stunned: false,
+        stunUntil: 0,
+        lastPacketTime: 0
+      };
+      remotes.set(player.id, r);
+    } else {
+      r.slot = player.slot || r.slot;
+      r.label = player.label || r.label;
+    }
+    const av = context.getRemoteAvatar ? context.getRemoteAvatar(player.id) : null;
+    if (av) {
+      resetAvatarBase(av);
+      av.container.setPosition(r.x, r.y - 33);
+      av.container.setDepth(r.y);
+    }
+    return r;
+  }
+
+  function updateHudText() {
+    if (isSolo) {
+      if (myAlive) {
+        setHud(`🔥 Wave ${wave} · ${soloSurvivalTime.toFixed(1)}초 · 최고 Wave ${soloBestWave}`);
+      } else {
+        setHud(`💀 Wave ${wave} 탈락 · R/Enter 재시작`);
+      }
+      return;
+    }
+    const aliveList = getAliveEntries();
+    if (mySpectating) {
+      setHud(`👀 관전 중 (다음 판 참가) · 생존 ${aliveList.length}명`);
+    } else if (!myAlive) {
+      setHud(`💀 탈락 · 관전 중 (생존 ${aliveList.length}명)`);
+    } else {
+      setHud(`🔥 Wave ${wave} · 생존 ${aliveList.length}/${startedWithCount}명`);
+    }
+  }
+
+  function resetSoloGame() {
+    wave = 1;
+    soloSurvivalTime = 0;
+    prevSafeIdx = -1;
+    sameSafeStreak = 0;
+    myX = CENTER_X;
+    myY = CENTER_Y;
+    myWz = 0;
+    myVz = 0;
+    myDir = 'down';
+    myAlive = true;
+    myFalling = false;
+    mySpectating = false;
+    myFallTimer = 0;
+    mySlamming = false;
+    mySlamHangTimer = 0;
+    myStunUntil = 0;
+    myStunImmuneUntil = 0;
+    myKnockVx = 0;
+    myKnockVy = 0;
+    shockwaves = [];
+    airParticles = [];
+
+    if (soloOverlay) soloOverlay.setVisible(false);
+    if (context && context.myAvatar) {
+      resetAvatarBase(context.myAvatar);
+      context.myAvatar.container.setPosition(myX, myY - 33);
+      context.myAvatar.container.setDepth(myY);
+    }
+    applyWaveState(1, 'PREP', 0, 1.4);
+    updateHudText();
+  }
+
+  // ===== 생명주기 =====
   function init(scene, ctx) {
-    sceneRef = scene;
+    currentScene = scene;
     context = ctx;
     currentTheme = ctx.theme === 'dark' ? 'dark' : 'light';
-    bestWave = loadBestWave();
+    isSolo = !!ctx.isSoloMode;
+    isHost = !!ctx.isHost;
 
-    tiles = HEX_TILE_DEFS.map((d) => ({
-      ...d,
-      wz: 0,
-      startWz: 0,
-      targetWz: 0,
-      shakeX: 0,
-      shakeY: 0,
-      splashed: false
-    }));
-    tileById = {};
-    tiles.forEach((t) => { tileById[t.id] = t; });
-
-    splashRings = [];
-    shockwaves = [];
-    particles = [];
-    lastHudText = null;
-    lastSendTime = -Infinity;
-    lastSentDir = 'down';
-    lastSentMoving = false;
-    lastSentFalling = false;
-    lastSentAir = false;
-    lastSentSlamState = 'none';
-    lastSentRecover = false;
-
-    wave = 1;
-    waveCleared = 0;
-    safeTileId = null;
-    lastSafeTileId = null;
-    matchResult = null;
-    pendingEvalTimer = 0;
-    matchOverDelayMs = 0;
-    finishSent = false;
-
-    drawLavaBackdrop(scene);
-    createLavaPools(scene);
-    createEmbers(scene);
-    createHexIsland(scene);
-    fxGfx = scene.add.graphics().setDepth(1000);
-    createBannerAndControls(scene);
-    createOverlay(scene);
-
-    resetOtherPlayer();
-    resetLocalPlayer();
-
-    if (isAuthority()) {
-      enterSubPhase('READY', ctx.isSoloMode ? 1500 : 1800, null);
-    } else {
-      subPhase = 'READY';
-      subElapsedMs = 0;
-      subDurationMs = 1800;
+    if (matchFinishTimer) {
+      clearTimeout(matchFinishTimer);
+      matchFinishTimer = null;
+    }
+    if (initialWaveSyncTimer) {
+      clearTimeout(initialWaveSyncTimer);
+      initialWaveSyncTimer = null;
     }
 
-    renderBanner();
-    updateHud('');
+    matchFinishScheduled = false;
+    eliminatedInWave = [];
+    shockwaves = [];
+    airParticles = [];
+    remotes.clear();
+    lastHudText = '';
+    lastSendMs = 0;
+    lastSentSig = '';
+    waveAnimTime = 0;
+    soloSurvivalTime = 0;
+    prevSafeIdx = -1;
+    sameSafeStreak = 0;
+    soloBestWave = loadBestWave();
+
+    buildTiles();
+
+    lavaGfx = scene.add.graphics().setDepth(-1000);
+    tileGfx = scene.add.graphics().setDepth(-200);
+    groundFxGfx = scene.add.graphics().setDepth(-50);
+    airFxGfx = scene.add.graphics().setDepth(500);
+
+    tileSymbols = tiles.map((t) =>
+      scene.add.text(t.x, t.y - 1, t.symbol, {
+        fontSize: '26px',
+        fontFamily: 'Malgun Gothic, sans-serif',
+        fontStyle: 'bold',
+        color: t.textColor
+      }).setOrigin(0.5).setDepth(-190)
+    );
+
+    buildFlagUI(scene);
+    if (isSolo) buildSoloOverlay(scene);
+
+    // 내 위치 초기화
+    const sp = getSpawnForSlot(ctx.mySlot);
+    myX = sp.x;
+    myY = sp.y;
+    myWz = 0;
+    myVz = 0;
+    myDir = 'down';
+    myAlive = true;
+    myFalling = false;
+    mySpectating = false;
+    myFallTimer = 0;
+    mySlamming = false;
+    mySlamHangTimer = 0;
+    myStunUntil = 0;
+    myStunImmuneUntil = 0;
+    myKnockVx = 0;
+    myKnockVy = 0;
+
+    if (ctx.myAvatar) {
+      resetAvatarBase(ctx.myAvatar);
+      ctx.myAvatar.container.setPosition(myX, myY - 33);
+      ctx.myAvatar.container.setDepth(myY);
+    }
+
+    // 참가 중인 원격 플레이어 등록
+    const list = ctx.getRemotePlayers ? ctx.getRemotePlayers() : [];
+    list.forEach((p) => registerRemote(p));
+    startedWithCount = isSolo ? 1 : 1 + remotes.size;
+
+    // 웨이브 초기화
+    applyWaveState(1, 'PREP', 0, isSolo ? 1.5 : 2.2);
+    if (!isSolo && isHost) {
+      // 클라이언트가 PLAYING 화면으로 넘어온 뒤 초기 상태를 놓치지 않도록 한 번 더 동기화
+      initialWaveSyncTimer = setTimeout(() => {
+        initialWaveSyncTimer = null;
+        if (context && context.isHost && !isSolo) broadcastWaveState();
+      }, 450);
+    }
+
+    drawLavaBackground(0);
+    drawAllTiles();
+    updateHudText();
+    sendMyMove(true, false);
   }
 
   function update(scene, time, dt, input) {
-    if (!context || !context.myAvatar) return;
+    if (!context) return;
+    waveAnimTime += dt;
 
-    animateAmbient(time, dt);
-    updateParticles(dt);
-
-    if (context.isSoloMode && subPhase === 'MATCH_OVER' && input.restartPressed) {
-      restartSoloGame();
+    if (isSolo && !myAlive && input.restartPressed) {
+      resetSoloGame();
       return;
     }
 
-    if (subPhase === 'MATCH_OVER') {
-      if (!context.isSoloMode && context.isHost && !finishSent) {
-        matchOverDelayMs -= dt * 1000;
-        if (matchOverDelayMs <= 0 && typeof context.finishMatch === 'function') {
-          finishSent = true;
-          context.finishMatch({
-            summary: matchResult ? matchResult.summary : '게임 종료'
-          });
-        }
-      }
-      redrawHexIsland(time);
-      renderBanner();
-      drawAvatarStatusFx(time);
-      return;
+    const canAct = !!input.canControl && myAlive && !myFalling && !mySpectating;
+    if (isSolo && myAlive && !myFalling) {
+      soloSurvivalTime += dt;
     }
 
-    if (input.phase === 'RESULT') {
-      redrawHexIsland(time);
-      drawAvatarStatusFx(time);
-      return;
-    }
+    // 1) 웨이브 진행
+    updateWaveMachine(dt);
 
-    if (pendingEvalTimer > 0) {
-      pendingEvalTimer -= dt;
-      if (pendingEvalTimer <= 0) {
-        evaluateMultiplayerOutcome();
-        if (subPhase === 'MATCH_OVER') return;
-      }
-    }
-
-    advanceWaveTimeline(dt * 1000);
-
-    // 엉덩이 찍기 · 스턴 타이머 감소
-    if (slamDelayTimer > 0) slamDelayTimer = Math.max(0, slamDelayTimer - dt);
-    if (slamCooldownTimer > 0) slamCooldownTimer = Math.max(0, slamCooldownTimer - dt);
-    if (mySlamRecoverTimer > 0) mySlamRecoverTimer = Math.max(0, mySlamRecoverTimer - dt);
-    if (myStunImmuneTimer > 0) myStunImmuneTimer = Math.max(0, myStunImmuneTimer - dt);
-
-    if (myStunTimer > 0) {
-      myStunTimer = Math.max(0, myStunTimer - dt);
-      if (myStunTimer === 0) {
-        myStunImmuneTimer = STUN_IMMUNE_TIME;
-      }
-    }
-    if (otherStunTimer > 0) {
-      otherStunTimer = Math.max(0, otherStunTimer - dt);
-    }
-
-    // 조작 가능 여부: 스턴 / 엉덩이 찍기 중 / 착지 경직 중에는 이동·점프 제한
-    const isSlamming = slamState === 'windup' || slamState === 'diving';
-    const isStunned = myStunTimer > 0;
-    const isRecovering = mySlamRecoverTimer > 0;
-    const canControl = !!input.canControl && myAlive && !myIsFalling && !isStunned && !isSlamming && !isRecovering;
-
+    // 2) 내 캐릭터 물리 & 입력
     let isMoving = false;
-    let vx = 0;
-    let vy = 0;
+    const stunned = isLocalStunned();
 
-    // 스페이스 입력 처리 (지상/코요테 -> 점프, 공중 -> 엉덩이 찍기)
-    if (isStunned) {
-      jumpBufferTimer = 0;
-    } else if (input.canControl && myAlive && !myIsFalling && input.jumpPressed) {
-      if (myOnGround || coyoteTimer > 0) {
-        jumpBufferTimer = JUMP_BUFFER_TIME;
-        ensureAudio();
-      } else if (
-        slamState === 'none' &&
-        slamDelayTimer <= 0 &&
-        slamCooldownTimer <= 0 &&
-        !isRecovering
-      ) {
-        slamState = 'windup';
-        slamWindupTimer = SLAM_WINDUP;
-        myVz = 0;
-        jumpBufferTimer = 0;
-        ensureAudio();
-        playSfx('slamStart');
-        sendMyPosition(false);
-      } else {
-        jumpBufferTimer = JUMP_BUFFER_TIME;
+    if (myFalling) {
+      myFallTimer -= dt;
+      myWz += myVz * dt;
+      myVz -= 960 * dt;
+      if (myFallTimer <= 0) {
+        myFalling = false;
+        if (context.myAvatar) context.myAvatar.container.setVisible(false);
+        sendMyMove(true, false);
+        if (isSolo) showSoloGameOver();
       }
-    } else if (jumpBufferTimer > 0) {
-      jumpBufferTimer = Math.max(0, jumpBufferTimer - dt);
-    }
+    } else if (myAlive && !mySpectating) {
+      if (canAct && !stunned) {
+        const ix = input.ix || 0;
+        const iy = input.iy || 0;
+        if (ix !== 0 || iy !== 0) {
+          isMoving = true;
+          const len = Math.hypot(ix, iy);
+          myX += (ix / len) * MOVE_SPEED * dt;
+          myY += (iy / len) * MOVE_SPEED * dt;
+          if (ix < 0) myDir = 'left';
+          else if (ix > 0) myDir = 'right';
+          else if (iy < 0) myDir = 'up';
+          else if (iy > 0) myDir = 'down';
+        }
 
-    if (myAlive) {
-      if (myIsFalling) {
-        myFallVx *= Math.max(0, 1 - dt * 3.2);
-        myFallVy *= Math.max(0, 1 - dt * 3.2);
-        myWx = Math.max(-WORLD_LIMIT_X, Math.min(WORLD_LIMIT_X, myWx + myFallVx * dt));
-        myWy = Math.max(-WORLD_LIMIT_Y, Math.min(WORLD_LIMIT_Y, myWy + myFallVy * dt));
-        myVz -= FALL_GRAVITY * dt;
+        if (input.jumpPressed) {
+          if (myWz <= 0.1) {
+            myVz = JUMP_VEL;
+            myWz = 0.2;
+          } else if (myWz >= SLAM_MIN_WZ && !mySlamming) {
+            mySlamming = true;
+            mySlamHangTimer = SLAM_HANG_SEC;
+            myVz = 0;
+          }
+        }
+      }
+
+      // 스턴 넉백 적용
+      if (Math.abs(myKnockVx) > 1 || Math.abs(myKnockVy) > 1) {
+        myX += myKnockVx * dt;
+        myY += myKnockVy * dt;
+        const damp = Math.exp(-8.5 * dt);
+        myKnockVx *= damp;
+        myKnockVy *= damp;
+      }
+
+      myX = Math.max(ARENA_LEFT, Math.min(ARENA_RIGHT, myX));
+      myY = Math.max(ARENA_TOP, Math.min(ARENA_BOTTOM, myY));
+
+      // 수직(점프/엉덩이 찍기) 물리
+      if (mySlamming && mySlamHangTimer > 0) {
+        mySlamHangTimer -= dt;
+        if (mySlamHangTimer <= 0) myVz = SLAM_VEL;
+      } else if (myWz > 0 || myVz !== 0) {
         myWz += myVz * dt;
-
-        if (myWz <= -PILLAR_H && !mySplashed) {
-          mySplashed = true;
-          spawnLavaSplash(scene, myWx, myWy, mySlamSplash ? 1.8 : 1.25, true);
-          playSfx('splash');
-          if (mySlamSplash && scene.cameras && scene.cameras.main) {
-            scene.cameras.main.shake(120, 0.008);
+        myVz -= (mySlamming ? 0 : GRAVITY) * dt;
+        if (myWz <= 0) {
+          myWz = 0;
+          if (mySlamming) {
+            triggerGroundPoundLanding();
+          } else {
+            myVz = 0;
           }
         }
-        if (myWz <= -PILLAR_H - 20) {
-          handleLocalElimination();
-        }
+      }
+
+      // 발판 위 여부 판정 (바닥에 닿아 있을 때만 용암 추락)
+      if (!myFalling && myWz <= 0.05 && !findSolidTileAt(myX, myY)) {
+        triggerLocalFall();
+      }
+    }
+
+    // 3) 내 아바타 반영
+    if (context.myAvatar) {
+      if (mySpectating || (!myAlive && !myFalling)) {
+        context.myAvatar.container.setVisible(false);
       } else {
-        if (canControl) {
-          const ix = input.ix || 0;
-          const iy = input.iy || 0;
-
-          if (ix !== 0 || iy !== 0) {
-            isMoving = true;
-            ensureAudio();
-            const len = Math.hypot(ix, iy);
-            vx = (ix / len) * MOVE_SPEED;
-            vy = (iy / len) * MOVE_SPEED;
-
-            if (ix < 0) myDir = 'left';
-            else if (ix > 0) myDir = 'right';
-            else if (iy < 0) myDir = 'up';
-            else if (iy > 0) myDir = 'down';
-
-            myWx = Math.max(-WORLD_LIMIT_X, Math.min(WORLD_LIMIT_X, myWx + vx * dt));
-            myWy = Math.max(-WORLD_LIMIT_Y, Math.min(WORLD_LIMIT_Y, myWy + vy * dt));
-          }
-        }
-
-        // 발밑 타일 확인
-        if (myOnGround) {
-          const gTile = getGroundTileAt(myWx, myWy);
-          if (gTile) {
-            if (gTile.wz >= myWz - 14 && gTile.wz - myWz <= 26) {
-              myWz = gTile.wz;
-              myVz = 0;
-              coyoteTimer = COYOTE_TIME;
-            } else if (myWz > gTile.wz + 14) {
-              myOnGround = false;
-              coyoteTimer = COYOTE_TIME;
-              myVz = 0;
-            } else {
-              myOnGround = false;
-              coyoteTimer = 0;
-            }
-          } else {
-            myOnGround = false;
-            coyoteTimer = COYOTE_TIME;
-            myVz = 0;
-          }
-        }
-
-        // 점프 (지상 또는 코요테 타임)
-        if (canControl && jumpBufferTimer > 0 && (myOnGround || coyoteTimer > 0)) {
-          myOnGround = false;
-          coyoteTimer = 0;
-          jumpBufferTimer = 0;
-          myVz = JUMP_VEL;
-          myWz += 0.8;
-          slamDelayTimer = SLAM_AIR_DELAY;
-          playSfx('jump');
-        }
-
-        if (!myOnGround) {
-          coyoteTimer = Math.max(0, coyoteTimer - dt);
-
-          if (slamState === 'windup') {
-            slamWindupTimer -= dt;
-            myVz = 0;
-            if (slamWindupTimer <= 0) {
-              slamState = 'diving';
-              myVz = SLAM_VEL;
-              sendMyPosition(false);
-            }
-          } else {
-            const prevWz = myWz;
-            if (slamState === 'diving') {
-              myVz = SLAM_VEL;
-            } else {
-              myVz -= GRAVITY * dt;
-            }
-            myWz += myVz * dt;
-
-            const landTile = getGroundTileAt(myWx, myWy);
-            if (myVz <= 0 && landTile && prevWz >= landTile.wz - 14 && myWz <= landTile.wz) {
-              const wasSlamDiving = slamState === 'diving';
-              myWz = landTile.wz;
-              myVz = 0;
-              myOnGround = true;
-              coyoteTimer = COYOTE_TIME;
-
-              if (wasSlamDiving) {
-                slamState = 'none';
-                slamCooldownTimer = SLAM_COOLDOWN;
-                mySlamRecoverTimer = SLAM_RECOVER;
-                spawnShockwave(scene, myWx, myWy, landTile.wz, SLAM_RADIUS);
-                playSfx('slam');
-                if (scene.cameras && scene.cameras.main) {
-                  scene.cameras.main.shake(125, 0.0085);
-                }
-                if (context.isPeerConnected() && !context.isSoloMode && typeof context.sendGameEvent === 'function') {
-                  context.sendGameEvent({
-                    event: 'slamImpact',
-                    role: getMyRole(),
-                    wx: Math.round(myWx * 10) / 10,
-                    wy: Math.round(myWy * 10) / 10,
-                    wz: Math.round(landTile.wz * 10) / 10,
-                    radius: SLAM_RADIUS
-                  });
-                }
-              }
-            } else if (
-              myWz <= -24 ||
-              (coyoteTimer <= 0 && myWz <= -4 && (!landTile || myWz < landTile.wz - 18))
-            ) {
-              const wasSlamDiving = slamState === 'diving';
-              slamState = 'none';
-              myIsFalling = true;
-              mySlamSplash = wasSlamDiving;
-              myFallVx = wasSlamDiving ? 0 : vx * 0.52;
-              myFallVy = wasSlamDiving ? 0 : vy * 0.52;
-              myVz = wasSlamDiving ? Math.min(myVz, -320) : Math.min(myVz, -35);
-              myFallReason = wasSlamDiving
-                ? '엉덩이 찍기로 용암에 다이빙했습니다!'
-                : ((subPhase === 'DROP' || subPhase === 'HOLD')
-                  ? '용암에 빠졌습니다!'
-                  : '절벽 밖으로 추락했습니다!');
-            }
-          }
-        }
-      }
-
-      const groundTile = getGroundTileAt(myWx, myWy);
-      syncAvatarTransform(context.myAvatar, myWx, myWy, myWz, myIsFalling, groundTile);
-      const airHeight = myOnGround ? 0 : Math.max(0, myWz - (groundTile ? groundTile.wz : 0));
-      context.animateAvatar(context.myAvatar, myDir, isMoving, airHeight, myIsFalling, time, dt);
-      if (!myIsFalling) {
-        const myWindupElapsed = slamState === 'windup' ? Math.max(0, SLAM_WINDUP - slamWindupTimer) : 0;
-        applyAvatarActionPose(
-          context.myAvatar,
-          myDir,
-          slamState,
-          myWindupElapsed,
-          mySlamRecoverTimer > 0,
-          myStunTimer,
-          time
-        );
-      }
-      updateHud('');
-    } else {
-      updateHud(context.isSoloMode ? '' : '탈락! 상대방 관전 중...');
-    }
-
-    // 상대 아바타 보간
-    if (context.otherAvatar && context.isPeerConnected()) {
-      if (otherAlive || otherIsFalling) {
-        const dist = Math.hypot(otherTargetWx - otherWx, otherTargetWy - otherWy);
-        if (dist > 180) {
-          otherWx = otherTargetWx;
-          otherWy = otherTargetWy;
-          otherWz = otherTargetWz;
+        context.myAvatar.container.setVisible(true);
+        context.myAvatar.container.setPosition(myX, myY - 33);
+        context.myAvatar.container.setDepth(myFalling ? myY - 25 : myY);
+        if (myFalling) {
+          context.myAvatar.shadow.setVisible(false);
         } else {
-          const smooth = 1 - Math.exp(-16 * dt);
-          otherWx += (otherTargetWx - otherWx) * smooth;
-          otherWy += (otherTargetWy - otherWy) * smooth;
-          otherWz += (otherTargetWz - otherWz) * smooth;
+          context.myAvatar.shadow.setVisible(true);
+          const sc = Math.max(0.45, 1 - myWz / 130);
+          context.myAvatar.shadow.setScale(sc, sc);
+          context.myAvatar.shadow.setAlpha((currentTheme === 'dark' ? 0.34 : 0.24) * sc);
         }
-
-        if (otherSlamState === 'windup') {
-          otherWindupElapsed += dt;
-        } else {
-          otherWindupElapsed = 0;
-        }
-
-        if (otherIsFalling && otherWz <= -PILLAR_H && !otherSplashed) {
-          otherSplashed = true;
-          spawnLavaSplash(scene, otherWx, otherWy, 1.25, true);
-        }
-
-        const otherGround = getGroundTileAt(otherWx, otherWy);
-        const remoteMoving = otherIsMoving && (performance.now() - otherLastPacketTime < 600);
-        syncAvatarTransform(context.otherAvatar, otherWx, otherWy, otherWz, otherIsFalling, otherGround);
-        const otherAir = Math.max(0, otherWz - (otherGround ? otherGround.wz : 0));
-        context.animateAvatar(context.otherAvatar, otherDir, remoteMoving, otherAir, otherIsFalling, time, dt);
-        if (!otherIsFalling) {
-          applyAvatarActionPose(
-            context.otherAvatar,
-            otherDir,
-            otherSlamState,
-            otherWindupElapsed,
-            otherIsRecovering,
-            otherStunTimer,
-            time
-          );
-        }
+        context.animateAvatar(context.myAvatar, myDir, isMoving && !stunned, myWz, myFalling, time, dt);
       }
     }
 
-    // 네트워크 위치 전송
-    const isAir = !myOnGround;
-    const isRec = mySlamRecoverTimer > 0;
-    const stateChanged =
-      myDir !== lastSentDir ||
-      isMoving !== lastSentMoving ||
-      myIsFalling !== lastSentFalling ||
-      isAir !== lastSentAir ||
-      slamState !== lastSentSlamState ||
-      isRec !== lastSentRecover;
-    if (context.isPeerConnected() && (stateChanged || ((isMoving || isAir || myIsFalling) && time - lastSendTime > 50))) {
-      lastSendTime = time;
-      sendMyPosition(isMoving);
-    }
+    // 4) 원격 플레이어 보간 및 반영
+    remotes.forEach((r, id) => {
+      const av = context.getRemoteAvatar ? context.getRemoteAvatar(id) : null;
+      if (!av) return;
 
-    redrawHexIsland(time);
-    renderBanner();
-    drawAvatarStatusFx(time);
+      if (r.spectating || (!r.alive && !r.falling)) {
+        av.container.setVisible(false);
+        return;
+      }
+
+      const dist = Math.hypot(r.targetX - r.x, r.targetY - r.y);
+      if (dist > 180) {
+        r.x = r.targetX;
+        r.y = r.targetY;
+      } else {
+        const smooth = 1 - Math.exp(-16 * dt);
+        r.x += (r.targetX - r.x) * smooth;
+        r.y += (r.targetY - r.y) * smooth;
+      }
+      r.wz += (r.targetWz - r.wz) * (1 - Math.exp(-18 * dt));
+
+      av.container.setVisible(true);
+      av.container.setPosition(r.x, r.y - 33);
+      av.container.setDepth(r.falling ? r.y - 25 : r.y);
+
+      if (r.falling) {
+        av.shadow.setVisible(false);
+      } else {
+        av.shadow.setVisible(true);
+        const sc = Math.max(0.45, 1 - Math.max(0, r.wz) / 130);
+        av.shadow.setScale(sc, sc);
+        av.shadow.setAlpha((currentTheme === 'dark' ? 0.34 : 0.24) * sc);
+      }
+
+      const remoteMoving = r.isMoving && !r.stunned && (performance.now() - r.lastPacketTime < 600);
+      context.animateAvatar(av, r.dir, remoteMoving, r.wz, r.falling, time, dt);
+    });
+
+    // 5) 그리기 & HUD
+    drawLavaBackground(waveAnimTime);
+    drawAllTiles();
+    drawEffects(dt, waveAnimTime);
+    updateFlagUI();
+    updateHudText();
+
+    // 6) 위치 동기화
+    if (!isSolo && context.isPeerConnected() && !mySpectating && (myAlive || myFalling)) {
+      sendMyMove(false, isMoving);
+    }
   }
 
   function onThemeChange(scene, theme) {
     currentTheme = theme === 'dark' ? 'dark' : 'light';
-    if (!scene) return;
-    drawLavaBackdrop(scene);
-    redrawHexIsland(performance.now());
+    drawLavaBackground(waveAnimTime);
+    updateFlagUI();
+    const alpha = currentTheme === 'dark' ? 0.34 : 0.24;
+    if (context && context.myAvatar && !myFalling) {
+      context.myAvatar.shadow.setAlpha(alpha);
+    }
   }
 
   function destroy() {
+    if (matchFinishTimer) {
+      clearTimeout(matchFinishTimer);
+      matchFinishTimer = null;
+    }
+    if (initialWaveSyncTimer) {
+      clearTimeout(initialWaveSyncTimer);
+      initialWaveSyncTimer = null;
+    }
+
     if (lavaGfx && lavaGfx.scene) lavaGfx.destroy();
     lavaGfx = null;
+    if (tileGfx && tileGfx.scene) tileGfx.destroy();
+    tileGfx = null;
+    if (groundFxGfx && groundFxGfx.scene) groundFxGfx.destroy();
+    groundFxGfx = null;
+    if (airFxGfx && airFxGfx.scene) airFxGfx.destroy();
+    airFxGfx = null;
 
-    if (fxGfx && fxGfx.scene) fxGfx.destroy();
-    fxGfx = null;
-
-    lavaPools.forEach((p) => { if (p.el && p.el.scene) p.el.destroy(); });
-    lavaPools = [];
-
-    embers.forEach((e) => { if (e.el && e.el.scene) e.el.destroy(); });
-    embers = [];
-
-    hexGraphics.forEach(({ gfx }) => { if (gfx && gfx.scene) gfx.destroy(); });
-    hexGraphics = [];
-
-    splashRings.forEach((r) => { if (r && r.scene) r.destroy(); });
-    splashRings = [];
-
-    shockwaves.forEach((s) => { if (s && s.scene) s.destroy(); });
-    shockwaves = [];
-
-    particles.forEach((p) => { if (p.el && p.el.scene) p.el.destroy(); });
-    particles = [];
-
-    [bannerGfx, bannerWaveText, bannerMainText, bannerSubText,
-      soundBtnBg, soundBtnText,
-      overlayGfx, overlayTitleText, overlaySubText, overlayBestText,
-      restartBtnGfx, restartBtnText, restartBtnZone
-    ].forEach((obj) => {
-      if (obj && obj.scene) obj.destroy();
+    tileSymbols.forEach((s) => {
+      if (s && s.scene) s.destroy();
     });
+    tileSymbols = [];
 
-    bannerGfx = bannerWaveText = bannerMainText = bannerSubText = null;
-    soundBtnBg = soundBtnText = null;
-    overlayGfx = overlayTitleText = overlaySubText = overlayBestText = null;
-    restartBtnGfx = restartBtnText = restartBtnZone = null;
+    if (flagContainer && flagContainer.scene) flagContainer.destroy(true);
+    flagContainer = null;
+    flagBg = null;
+    flagSwatch = null;
+    flagBarBg = null;
+    flagBarFill = null;
+    flagSymbolText = null;
+    flagTitleText = null;
+    flagSubText = null;
 
-    tiles = [];
-    tileById = {};
-    lastHudText = null;
-    sceneRef = null;
+    if (soloOverlay && soloOverlay.scene) soloOverlay.destroy(true);
+    soloOverlay = null;
+    soloTitleText = null;
+    soloSubText = null;
+
+    // index.html 소유 아바타는 파괴하지 않고 가시성·그림자만 원복
+    if (context && context.myAvatar) {
+      context.myAvatar.container.setVisible(true);
+      context.myAvatar.shadow.setVisible(true);
+      context.myAvatar.shadow.setScale(1, 1);
+      context.myAvatar.tag.setVisible(true);
+    }
+    if (context && context.getRemotePlayers) {
+      context.getRemotePlayers().forEach((p) => {
+        if (p.avatar) {
+          p.avatar.container.setVisible(true);
+          p.avatar.shadow.setVisible(true);
+          p.avatar.shadow.setScale(1, 1);
+          p.avatar.tag.setVisible(true);
+        }
+      });
+    }
+
+    remotes.clear();
+    shockwaves = [];
+    airParticles = [];
     context = null;
+    currentScene = null;
   }
 
-  function onRemoteMove(data) {
-    otherTargetWx = typeof data.wx === 'number' ? data.wx : 0;
-    otherTargetWy = typeof data.wy === 'number' ? data.wy : 0;
-    otherTargetWz = typeof data.wz === 'number' ? data.wz : 0;
-    otherDir = data.dir || 'down';
-    otherIsMoving = !!data.moving;
-    otherIsFalling = !!data.falling;
-    const prevSlam = otherSlamState;
-    otherSlamState = data.slamState || 'none';
-    if (otherSlamState === 'windup' && prevSlam !== 'windup') {
-      otherWindupElapsed = 0;
+  function onRemoteJoin(player) {
+    if (!player || !player.id || !context || player.id === context.myId) return;
+    const r = registerRemote(player);
+    // 진행 중 중간 입장자는 이번 판 관전 처리
+    if (r) {
+      r.alive = false;
+      r.spectating = true;
+      const av = context.getRemoteAvatar ? context.getRemoteAvatar(player.id) : null;
+      if (av) av.container.setVisible(false);
     }
-    otherIsRecovering = !!data.recover;
-    if (typeof data.alive === 'boolean') {
-      otherAlive = data.alive;
-      if (!otherAlive && !otherIsFalling && context && context.otherAvatar) {
-        context.otherAvatar.container.setVisible(false);
-        otherStunTimer = 0;
-      }
-    }
-    otherLastPacketTime = performance.now();
-  }
-
-  function onGameEvent(data) {
-    if (!context || context.isSoloMode) return;
-
-    if (data.event === 'waveState' && !context.isHost) {
-      wave = data.wave || 1;
-      waveCleared = data.waveCleared || 0;
-      const prevSub = subPhase;
-      subPhase = data.subPhase || 'READY';
-      safeTileId = data.safeTileId || null;
-      subDurationMs = data.subDurationMs || 1500;
-      subElapsedMs = Math.min(subDurationMs, data.elapsedMs || 0);
-
-      if (typeof data.clientAlive === 'boolean') myAlive = data.clientAlive;
-      if (typeof data.hostAlive === 'boolean') {
-        otherAlive = data.hostAlive;
-        if (!otherAlive && !otherIsFalling && context.otherAvatar) {
-          context.otherAvatar.container.setVisible(false);
-          otherStunTimer = 0;
-        }
-      }
-
-      if (prevSub !== subPhase) {
-        if (subPhase === 'READY') {
-          resetTilesState();
-          dropSplashPlayed = false;
-        } else if (subPhase === 'ANNOUNCE') {
-          playSfx('announce');
-        } else if (subPhase === 'DROP') {
-          tiles.forEach((t) => {
-            t.startWz = t.wz;
-            t.targetWz = t.id === safeTileId ? 0 : -SINK_DEPTH;
-            t.shakeX = 0;
-            t.shakeY = 0;
-            t.splashed = false;
-          });
-          dropSplashPlayed = false;
-          playSfx('drop');
-        } else if (subPhase === 'HOLD') {
-          tiles.forEach((t) => {
-            t.wz = t.id === safeTileId ? 0 : -SINK_DEPTH;
-            t.shakeX = 0;
-            t.shakeY = 0;
-          });
-        } else if (subPhase === 'RISE') {
-          tiles.forEach((t) => {
-            t.startWz = t.wz;
-            t.targetWz = 0;
-            t.shakeX = 0;
-            t.shakeY = 0;
-          });
-          playSfx('rise');
-        } else if (subPhase === 'MATCH_OVER' && data.matchResult) {
-          matchResult = data.matchResult;
-          myStunTimer = 0;
-          otherStunTimer = 0;
-          const viewResult = buildPersonalResult(data.matchResult);
-          showMatchOverlay(viewResult);
-          if (viewResult.isWin) {
-            playSfx('win');
-            spawnConfettiBurst(sceneRef);
-          } else if (!viewResult.isDraw) {
-            playSfx('lose');
-          }
-        }
-      }
-    } else if (data.event === 'slamImpact' && data.role !== getMyRole()) {
-      const rx = typeof data.wx === 'number' ? data.wx : otherWx;
-      const ry = typeof data.wy === 'number' ? data.wy : otherWy;
-      const rz = typeof data.wz === 'number' ? data.wz : 0;
-      const rad = typeof data.radius === 'number' ? data.radius : SLAM_RADIUS;
-
-      spawnShockwave(sceneRef, rx, ry, rz, rad);
-      playSfx('slam');
-      if (sceneRef && sceneRef.cameras && sceneRef.cameras.main) {
-        sceneRef.cameras.main.shake(90, 0.005);
-      }
-
-      // 맞는 쪽 화면 기준으로 거리 + 점프 회피(지상 여부) 체크
-      if (subPhase !== 'MATCH_OVER' && myAlive && !myIsFalling && myStunTimer <= 0 && myStunImmuneTimer <= 0) {
-        const dist = Math.hypot(myWx - rx, myWy - ry);
-        const myGround = getGroundTileAt(myWx, myWy);
-        const myGroundWz = myGround ? myGround.wz : -PILLAR_H;
-        const onGroundForWave = myWz <= myGroundWz + 14;
-
-        if (dist <= rad + 8 && onGroundForWave) {
-          myStunTimer = STUN_DURATION;
-          slamState = 'none';
-          mySlamRecoverTimer = 0;
-          jumpBufferTimer = 0;
-          playSfx('stun');
-          if (sceneRef && sceneRef.cameras && sceneRef.cameras.main) {
-            sceneRef.cameras.main.shake(110, 0.007);
-          }
-          if (typeof context.sendGameEvent === 'function') {
-            context.sendGameEvent({
-              event: 'playerStunned',
-              role: getMyRole(),
-              durationMs: Math.round(STUN_DURATION * 1000)
-            });
-          }
-        }
-      }
-    } else if (data.event === 'playerStunned' && data.role !== getMyRole()) {
-      otherStunTimer = (data.durationMs || Math.round(STUN_DURATION * 1000)) / 1000;
-      playSfx('stunHit');
-    } else if (data.event === 'playerEliminated' && context.isHost && data.role === 'client') {
-      otherAlive = false;
-      otherIsFalling = false;
-      otherStunTimer = 0;
-      if (context.otherAvatar) {
-        context.otherAvatar.container.setVisible(false);
-      }
-      if (!myAlive) {
-        evaluateMultiplayerOutcome();
-      } else {
-        pendingEvalTimer = 0.25;
-      }
-    }
-  }
-
-  function onRemoteDisconnect() {
-    otherIsMoving = false;
-    otherIsFalling = false;
-    otherAlive = false;
-    otherStunTimer = 0;
-    if (context && context.isHost && !context.isSoloMode && subPhase !== 'MATCH_OVER') {
-      finishWithMatchResult({
-        title: '🏆 부전승!',
-        sub: '상대방이 나갔습니다.',
-        summary: '부전승 (상대 퇴장)',
-        isDraw: false,
-        winnerRole: 'host'
+    if (!isSolo && isHost && context.isPeerConnected()) {
+      const aliveIds = getAliveEntries().map((e) => e.id);
+      context.sendGameEvent({
+        ev: 'waveSync',
+        targetId: player.id,
+        wave,
+        wavePhase,
+        safeIdx,
+        durationMs: Math.round(phaseTimer * 1000),
+        startedWithCount,
+        aliveIds
       });
     }
   }
 
-  window.Games.hexagonHeat = {
+  function onRemoteMove(data, fromId) {
+    const id = fromId || data.fromId;
+    if (!id || !context || id === context.myId) return;
+    let r = remotes.get(id);
+    if (!r) {
+      const info = context.getRemotePlayer ? context.getRemotePlayer(id) : null;
+      r = registerRemote(info || { id, slot: 2, label: 'P?' });
+      if (!r) return;
+    }
+
+    if (typeof data.x === 'number') r.targetX = data.x;
+    if (typeof data.y === 'number') r.targetY = data.y;
+    if (typeof data.wz === 'number') r.targetWz = data.wz;
+    r.dir = data.dir || 'down';
+    r.isMoving = !!data.moving;
+    r.slamming = !!data.slamming;
+    r.falling = !!data.falling;
+    r.stunned = !!data.stunned;
+    if (typeof data.spectating === 'boolean') r.spectating = data.spectating;
+    if (typeof data.alive === 'boolean') r.alive = data.alive;
+    r.lastPacketTime = performance.now();
+  }
+
+  function onGameEvent(data, fromId) {
+    const senderId = fromId || data.fromId;
+    if (!data || !context || senderId === context.myId) return;
+
+    if (data.ev === 'wave') {
+      if (isHost) return;
+      applyWaveState(
+        data.wave || 1,
+        data.wavePhase || 'PREP',
+        typeof data.safeIdx === 'number' ? data.safeIdx : 0,
+        Math.max(0.1, (data.durationMs || 1000) / 1000)
+      );
+      return;
+    }
+
+    if (data.ev === 'waveSync') {
+      if (data.targetId && data.targetId !== context.myId) return;
+      mySpectating = true;
+      myAlive = false;
+      myFalling = false;
+      if (context.myAvatar) context.myAvatar.container.setVisible(false);
+      if (typeof data.startedWithCount === 'number') {
+        startedWithCount = Math.max(1, data.startedWithCount);
+      }
+      const aliveSet = new Set(data.aliveIds || []);
+      remotes.forEach((r) => {
+        const aliveNow = aliveSet.has(r.id);
+        r.alive = aliveNow;
+        r.spectating = !aliveNow;
+      });
+      applyWaveState(
+        data.wave || 1,
+        data.wavePhase || 'PREP',
+        typeof data.safeIdx === 'number' ? data.safeIdx : 0,
+        Math.max(0.1, (data.durationMs || 1000) / 1000)
+      );
+      updateHudText();
+      return;
+    }
+
+    if (data.ev === 'slam') {
+      const sx = typeof data.x === 'number' ? data.x : CENTER_X;
+      const sy = typeof data.y === 'number' ? data.y : CENTER_Y;
+      const rad = typeof data.radius === 'number' ? data.radius : SHOCKWAVE_RADIUS;
+      spawnShockwave(sx, sy, rad, 0xfb923c);
+      if (currentScene) currentScene.cameras.main.shake(100, 0.005);
+
+      const now = performance.now();
+      if (myAlive && !myFalling && !mySpectating && myWz < 12 && !isLocalStunned() && now >= myStunImmuneUntil) {
+        const dx = myX - sx;
+        const dy = (myY - sy) / HEX_SY;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= rad) {
+          myStunUntil = now + STUN_DURATION_MS;
+          myStunImmuneUntil = myStunUntil + STUN_IMMUNITY_MS;
+          mySlamming = false;
+
+          // 충격파 바깥 방향으로 살짝 밀쳐내기
+          const ang = dist < 0.01 ? Math.random() * Math.PI * 2 : Math.atan2(dy, dx);
+          myKnockVx = Math.cos(ang) * KNOCKBACK_SPEED;
+          myKnockVy = Math.sin(ang) * KNOCKBACK_SPEED * HEX_SY;
+
+          sendMyMove(true, false);
+          context.sendGameEvent({ ev: 'stun', durationMs: STUN_DURATION_MS, x: myX, y: myY });
+        }
+      }
+      return;
+    }
+
+    if (data.ev === 'stun') {
+      const r = remotes.get(senderId);
+      if (r) {
+        r.stunned = true;
+        r.stunUntil = performance.now() + (data.durationMs || STUN_DURATION_MS);
+      }
+      return;
+    }
+
+    if (data.ev === 'elim') {
+      const r = remotes.get(senderId);
+      if (r && !r.spectating) {
+        r.alive = false;
+        r.falling = true;
+        spawnLavaSplash(r.x, r.y, 16);
+        recordElimination(r.id, r.label);
+        if (isHost && !isSolo) checkMatchEnd(false);
+      }
+    }
+  }
+
+  function onRemoteDisconnect(fromId) {
+    if (!fromId) {
+      remotes.clear();
+      return;
+    }
+    remotes.delete(fromId);
+    if (isHost && !isSolo) checkMatchEnd(true);
+  }
+
+  return {
     id: 'hexagon-heat',
     title: 'Hexagon Heat',
+    supportsMultiPlayer: true,
     init,
     update,
     onThemeChange,
     destroy,
-    resetPlayer: resetLocalPlayer,
-    sendCurrentPosition: () => sendMyPosition(false),
+    sendCurrentPosition: () => sendMyMove(true, false),
+    onRemoteJoin,
     onRemoteMove,
     onGameEvent,
     onRemoteDisconnect
