@@ -2,38 +2,39 @@
     if (elapsedMs < 8000) {
       const k = elapsedMs / 8000;
       return {
-        spawnIntervalMs: Math.round(620 - k * 160), // 620 -> 460ms (동시 약 2.8 -> 4.1개)
-        telegraphMs: Math.round(1300 - k * 120),
-        minR: 54,
-        maxR: 72,
-        targetChance: 0.32,
-        doubleChance: 0.35 + k * 0.25,
+        spawnIntervalMs: Math.round(640 - k * 140), // 640 -> 500ms
+        telegraphMs: Math.round(1450 - k * 100),    // 1.45 -> 1.35초
+        minR: 42,
+        maxR: 56,
+        targetChance: 0.22,
+        doubleChance: 0.25 + k * 0.15,              // 25% -> 40%
         tripleChance: 0
       };
     }
     if (elapsedMs < 17000) {
       const k = (elapsedMs - 8000) / 9000;
       return {
-        spawnIntervalMs: Math.round(420 - k * 70),  // 420 -> 350ms (동시 약 4.5 -> 5.5개)
-        telegraphMs: Math.round(1180 - k * 100),
-        minR: 60,
-        maxR: 84,
-        targetChance: 0.40,
-        doubleChance: 0.45,
-        tripleChance: 0.08 + k * 0.08               // 8% -> 16%
+        spawnIntervalMs: Math.round(480 - k * 90),  // 480 -> 390ms
+        telegraphMs: Math.round(1350 - k * 100),    // 1.35 -> 1.25초
+        minR: 48,
+        maxR: 64,
+        targetChance: 0.26,
+        doubleChance: 0.40,
+        tripleChance: 0                             // 중반까지 3연타 없음
       };
     }
     const k = Math.min(1, (elapsedMs - 17000) / 8000);
     return {
-      spawnIntervalMs: Math.round(340 - k * 75),    // 340 -> 265ms (동시 약 5.7 -> 7.6개)
-      telegraphMs: Math.round(1100 - k * 100),      // 1.10초 -> 1.00초
-      minR: 66,
-      maxR: 92,
-      targetChance: 0.42,                           // 50% -> 42% (저격 살짝 완화)
-      doubleChance: 0.45,
-      tripleChance: 0.16 + k * 0.12                 // 16% -> 28% (최대 50% -> 28%)
+      spawnIntervalMs: Math.round(380 - k * 70),    // 380 -> 310ms
+      telegraphMs: Math.round(1250 - k * 100),      // 1.25 -> 1.15초
+      minR: 50,
+      maxR: 68,
+      targetChance: 0.26 + k * 0.04,                // 26% -> 30%
+      doubleChance: 0.42 + k * 0.03,                // 42% -> 45%
+      tripleChance: k * 0.08                        // 막판에만 최대 8%
     };
   }
+
 
   function pickMeteorPosition(radius) {
     const alive = getAliveEntries();
@@ -48,7 +49,7 @@
       let wy = 0;
       if (useTarget && attempt < 5) {
         const target = alive[Math.floor(Math.random() * alive.length)];
-        const jitterR = 14 + Math.random() * 64;
+        const jitterR = 28 + Math.random() * 68;
         const ang = Math.random() * Math.PI * 2;
         wx = target.wx + Math.cos(ang) * jitterR;
         wy = target.wy + Math.sin(ang) * jitterR;
@@ -105,7 +106,7 @@
   const SURVIVE_DURATION_MS = 25000;
   const MATCH_OVER_DELAY_MS = 3000;
   const METEOR_FALL_MS = 420;     // 운석 본체가 하늘에서 내리꽂히는 구간
-  const METEOR_HIT_RATIO = 0.85;  // 그림자 가장자리 15%는 봐주는 공정한 히트박스
+  const METEOR_HIT_RATIO = 0.80;  // 그림자 가장자리 15%는 봐주는 공정한 히트박스
   const MAX_SCORCH_MARKS = 28;
 
   const BEST_TIME_KEY = 'meteor-dodge-best-time';
