@@ -375,18 +375,15 @@
     }
   }
 
-  // ANNOUNCE 시간이 천천히 줄어듦 (W1: 3.3초 -> W25+: 1.3초)
+  // ANNOUNCE 시간이 훨씬 빠르게 줄어듦 (W1: 2.35초 -> W11+: 1.15초)
   function getAnnounceMs(waveNum) {
-    return Math.round(Math.max(1300, 3300 - (waveNum - 1) * 85));
-  }
-
-  function getShakeMs(waveNum) {
-    return Math.round(Math.max(550, 850 - (waveNum - 1) * 30));
+    return Math.round(Math.max(1150, 2350 - (waveNum - 1) * 120));
   }
 
   function getHoldMs(waveNum) {
-    return Math.round(Math.max(980, 1550 - (waveNum - 1) * 55));
+    return Math.round(Math.max(700, 1250 - (waveNum - 1) * 55));
   }
+
 
   function pickSafeTileId() {
     const pool = tiles.filter((t) => t.id !== lastSafeTileId);
@@ -558,10 +555,8 @@
     const visWallH = Math.max(0, PILLAR_H + tile.wz);
     const outline = currentTheme === 'dark' ? 0x09090b : 0x1e293b;
 
-    const isSafe = safeTileId && tile.id === safeTileId;
-    const isDanger = safeTileId && tile.id !== safeTileId &&
-      (subPhase === 'SHAKE' || subPhase === 'DROP');
-    const isSafePulse = isSafe && (subPhase === 'SHAKE' || subPhase === 'DROP' || subPhase === 'HOLD');
+    const isDanger = safeTileId && tile.id !== safeTileId && subPhase === 'DROP';
+    const isSafePulse = false; // 경고·추락 중 생존칸 황금 테두리/강조 완전 제거
 
     const pts = [];
     for (let k = 0; k < 6; k++) {
@@ -649,15 +644,7 @@
     gfx.closePath();
     gfx.fillPath();
 
-    if (subPhase === 'SHAKE' && isDanger) {
-      const flash = 0.5 + 0.5 * Math.sin(time * 0.03);
-      gfx.fillStyle(0x000000, 0.14 + flash * 0.16);
-      gfx.beginPath();
-      gfx.moveTo(pts[0].x, pts[0].y);
-      for (let k = 1; k < 6; k++) gfx.lineTo(pts[k].x, pts[k].y);
-      gfx.closePath();
-      gfx.fillPath();
-    }
+
 
     drawTileSymbol(
       gfx,
@@ -1053,10 +1040,14 @@
     bannerGfx.fillStyle(0x334155, 0.9);
     bannerGfx.fillRoundedRect(barX, barY, barW, 5, 3);
     if (ratio > 0 && subPhase !== 'MATCH_OVER') {
-      const barCol = subPhase === 'SHAKE' ? 0xf97316 : (showSafeFlag ? safeTile.color : 0xfacc15);
+      const remainMs = Math.max(0, subDurationMs - subElapsedMs);
+      const barCol = (subPhase === 'ANNOUNCE' && remainMs <= 700)
+        ? 0xef4444
+        : (showSafeFlag ? safeTile.color : 0xfacc15);
       bannerGfx.fillStyle(barCol, 1);
       bannerGfx.fillRoundedRect(barX, barY, barW * ratio, 5, 3);
     }
+
 
     if (context && context.isSoloMode) {
       bannerWaveText.setText(`WAVE ${wave}  ·  최고 ${bestWave}`);
@@ -1071,9 +1062,10 @@
       bannerSubText.setText('잠시 후 안전한 색이 공개됩니다');
     } else if (subPhase === 'ANNOUNCE' && safeTile) {
       bannerMainText.setText(`안전: ${safeTile.label}!`);
-      bannerMainText.setColor('#fef08a');
-      const sec = Math.max(0, (subDurationMs - subElapsedMs) / 1000).toFixed(1);
-      bannerSubText.setText(`이동하세요! (${sec}초 후 흔들림)`);
+      const remainMs = Math.max(0, subDurationMs - subElapsedMs);
+      bannerMainText.setColor(remainMs <= 700 ? '#fb7185' : '#fef08a');
+      const sec = (remainMs / 1000).toFixed(1);
+      bannerSubText.setText(`이동하세요! (${sec}초 후 바로 추락!)`);
     } else if (subPhase === 'SHAKE' && safeTile) {
       bannerMainText.setText(`${safeTile.label} 빼고 추락!`);
       bannerMainText.setColor('#fb923c');
@@ -1547,30 +1539,11 @@
       }
     } else if (subPhase === 'ANNOUNCE') {
       if (isAuthority() && subElapsedMs >= subDurationMs) {
-        enterSubPhase('SHAKE', getShakeMs(wave), safeTileId);
-      }
-    } else if (subPhase === 'SHAKE') {
-      const progress = Math.min(1, subElapsedMs / Math.max(1, subDurationMs));
-      const amp = 2 + progress * 4.5;
-      const tickIdx = Math.floor(subElapsedMs / 160);
-      if (tickIdx !== lastShakeTickIndex) {
-        lastShakeTickIndex = tickIdx;
-        playSfx('tick');
-      }
-      tiles.forEach((t) => {
-        if (t.id !== safeTileId) {
-          t.shakeX = (Math.random() * 2 - 1) * amp;
-          t.shakeY = (Math.random() * 2 - 1) * (amp * 0.45);
-        } else {
-          t.shakeX = 0;
-          t.shakeY = 0;
-        }
-      });
-
-      if (isAuthority() && subElapsedMs >= subDurationMs) {
-        enterSubPhase('DROP', 420, safeTileId);
+        // 흔들림 경고 없이 곧바로 추락!
+        enterSubPhase('DROP', 320, safeTileId);
       }
     } else if (subPhase === 'DROP') {
+
       const p = Math.min(1, subElapsedMs / Math.max(1, subDurationMs));
       const eased = p * p;
       tiles.forEach((t) => {
@@ -1598,7 +1571,7 @@
             saveBestWave(bestWave);
           }
         }
-        enterSubPhase('RISE', 650, safeTileId);
+        enterSubPhase('RISE', 500, safeTileId);
       }
     } else if (subPhase === 'RISE') {
       const p = Math.min(1, subElapsedMs / Math.max(1, subDurationMs));
@@ -1610,7 +1583,7 @@
       });
       if (isAuthority() && subElapsedMs >= subDurationMs) {
         wave += 1;
-        enterSubPhase('READY', 900, null);
+        enterSubPhase('READY', 550, null);
       }
     }
   }
