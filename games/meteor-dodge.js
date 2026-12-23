@@ -157,6 +157,7 @@
   let surviveElapsedMs = 0;
   let spawnCooldownMs = 0;
   let meteorSeq = 1;
+  let lastTargetAtMs = -Infinity;
   let lastCountdownSec = 6;
   let matchOverDelayMs = 0;
   let pendingAllDeadTimer = 0;
@@ -1051,86 +1052,134 @@
     };
   }
 
-  function pickMeteorPosition(radius) {
+  const LOCAL_DENSITY_R = 145;     // 플레이어 주변 과밀 판정 반경
+  const MAX_NEAR_PLAYER = 2;       // 반경 145px 안에 동시 허용되는 최대 그림자 수
+  const TARGET_COOLDOWN_MS = 1000; // 저격 최소 쿨타임 (1.0초)
+
+  function countActiveNear(wx, wy, rangePx) {
+    let count = 0;
+    for (let i = 0; i < meteors.length; i++) {
+      const m = meteors[i];
+      if (!m) continue;
+      if (Math.hypot(m.wx - wx, m.wy - wy) <= rangePx) count++;
+    }
+    return count;
+  }
+
+  function violatesPlayerDensity(wx, wy, alive) {
+    for (let i = 0; i < alive.length; i++) {
+      const p = alive[i];
+      if (
+        Math.hypot(wx - p.wx, wy - p.wy) <= LOCAL_DENSITY_R &&
+        countActiveNear(p.wx, p.wy, LOCAL_DENSITY_R) >= MAX_NEAR_PLAYER
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function overlapsActiveMeteor(wx, wy, radius) {
+    for (let i = 0; i < meteors.length; i++) {
+      const m = meteors[i];
+      if (!m) continue;
+      const minGap = (m.r + radius) * 0.55;
+      if (Math.hypot(m.wx - wx, m.wy - wy) < minGap) return true;
+    }
+    return false;
+  }
+
+  function pickMeteorPosition(radius, allowTarget = true) {
     const alive = getAliveEntries();
     const diff = getDifficultyParams(surviveElapsedMs);
-    const useTarget = alive.length > 0 && Math.random() < diff.targetChance;
-
     const maxDist = WALK_R - radius * 0.25;
-    let best = { wx: 0, wy: 0 };
 
-    for (let attempt = 0; attempt < 8; attempt++) {
-      let wx = 0;
-      let wy = 0;
-      if (useTarget && attempt < 5) {
-        const target = alive[Math.floor(Math.random() * alive.length)];
-        const jitterR = 14 + Math.random() * 64;
-        const ang = Math.random() * Math.PI * 2;
-        wx = target.wx + Math.cos(ang) * jitterR;
-        wy = target.wy + Math.sin(ang) * jitterR;
-      } else {
-        const rr = Math.sqrt(Math.random()) * maxDist;
-        const ang = Math.random() * Math.PI * 2;
-        wx = Math.cos(ang) * rr;
-        wy = Math.sin(ang) * rr;
+    // 1) 저격 가능 여부 확인 (쿨타임 경과 + 주변 2개 미만 + 솔로 과잉 저격 보정)
+    const canTargetByTime = surviveElapsedMs - lastTargetAtMs >= TARGET_COOLDOWN_MS;
+    const effectiveTargetChance = alive.length === 1
+      ? Math.min(diff.targetChance, 0.16)
+      : diff.targetChance;
+
+    if (allowTarget && canTargetByTime && alive.length > 0 && Math.random() < effectiveTargetChance) {
+      const candidates = alive.filter(
+        (p) => countActiveNear(p.wx, p.wy, LOCAL_DENSITY_R) < MAX_NEAR_PLAYER
+      );
+      if (candidates.length > 0) {
+        const target = candidates[Math.floor(Math.random() * candidates.length)];
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const jitterR = 32 + Math.random() * 64;
+          const ang = Math.random() * Math.PI * 2;
+          const clamped = clampToDodecagon(
+            target.wx + Math.cos(ang) * jitterR,
+            target.wy + Math.sin(ang) * jitterR,
+            maxDist
+          );
+          if (
+            !violatesPlayerDensity(clamped.wx, clamped.wy, alive) &&
+            !overlapsActiveMeteor(clamped.wx, clamped.wy, radius)
+          ) {
+            return { wx: clamped.wx, wy: clamped.wy, targeted: true };
+          }
+        }
       }
-
-      const clamped = clampToDodecagon(wx, wy, maxDist);
-      best = clamped;
-
-      const tooClose = recentSpawns.some((s) => {
-        const minGap = Math.max(62, ((s.r || radius) + radius) * 0.55);
-        return Math.hypot(s.wx - clamped.wx, s.wy - clamped.wy) < minGap;
-      });
-      if (!tooClose) break;
     }
 
-    return best;
-  }
-
-
-  function spawnMeteorEntity(data) {
-    const seed = typeof data.seed === 'number' ? data.seed : Math.random() * 1000;
-    const verts = [];
-    const vertCount = 9;
-    for (let i = 0; i < vertCount; i++) {
-      const a = (i * Math.PI * 2) / vertCount;
-      const noise = 0.8 + 0.32 * Math.abs(Math.sin(seed + i * 2.31));
-      verts.push({ ang: a, k: noise });
+    // 2) 일반 랜덤 낙하 (이미 2개 이상 깔린 플레이어 주변 회피)
+    let fallback = null;
+    for (let attempt = 0; attempt < 14; attempt++) {
+      const rr = Math.sqrt(Math.random()) * maxDist;
+      const ang = Math.random() * Math.PI * 2;
+      const clamped = clampToDodecagon(
+        Math.cos(ang) * rr,
+        Math.sin(ang) * rr,
+        maxDist
+      );
+      if (violatesPlayerDensity(clamped.wx, clamped.wy, alive)) continue;
+      if (!overlapsActiveMeteor(clamped.wx, clamped.wy, radius)) {
+        return { wx: clamped.wx, wy: clamped.wy, targeted: false };
+      }
+      if (!fallback) fallback = { wx: clamped.wx, wy: clamped.wy, targeted: false };
     }
-    meteors.push({
-      id: data.id || meteorSeq++,
-      wx: data.wx,
-      wy: data.wy,
-      r: data.r,
-      elapsedMs: 0,
-      durationMs: data.durationMs || 1200,
-      fallMs: Math.min(data.fallMs || METEOR_FALL_MS, (data.durationMs || 1200) * 0.65),
-      rot: seed % (Math.PI * 2),
-      rotSpeed: (seed % 2 > 1 ? 1 : -1) * (4.5 + (seed % 3.5)),
-      verts,
-      whistled: false
-    });
+
+    return fallback;
   }
 
-  function authoritySpawnOne() {
+  function authoritySpawnOne(allowTarget = true) {
     const remainMs = SURVIVE_DURATION_MS - surviveElapsedMs;
     const diff = getDifficultyParams(surviveElapsedMs);
-    const r = Math.round(diff.minR + Math.random() * (diff.maxR - diff.minR));
-    const maxAllowedDur = Math.max(820, remainMs - 100);
-    const dur = Math.round(Math.min(maxAllowedDur, Math.max(920, diff.telegraphMs + (Math.random() - 0.5) * 180)));
-    if (remainMs < 950) return;
 
-    const pos = pickMeteorPosition(r);
+    // 예고 시간을 억지로 깎지 않고, 시간이 모자라면 깔끔하게 소환 중단
+    const dur = Math.round(
+      Math.max(1050, diff.telegraphMs + (Math.random() - 0.5) * 160)
+    );
+    if (remainMs < dur + 140) return;
+
+    const r = Math.round(diff.minR + Math.random() * (diff.maxR - diff.minR));
+    const picked = pickMeteorPosition(r, allowTarget);
+    if (!picked) return;
+
+    if (picked.targeted) {
+      lastTargetAtMs = surviveElapsedMs;
+    }
+
     const payload = {
       id: meteorSeq++,
-      wx: Math.round(pos.wx * 10) / 10,
-      wy: Math.round(pos.wy * 10) / 10,
+      wx: Math.round(picked.wx * 10) / 10,
+      wy: Math.round(picked.wy * 10) / 10,
       r,
       durationMs: dur,
       fallMs: METEOR_FALL_MS,
       seed: Math.round(Math.random() * 10000) / 10
     };
+
+    recentSpawns.push({ wx: payload.wx, wy: payload.wy, r: payload.r, atMs: surviveElapsedMs });
+    spawnMeteorEntity(payload);
+
+    if (context && !context.isSoloMode && context.isHost && typeof context.sendGameEvent === 'function') {
+      context.sendGameEvent({ event: 'spawnMeteor', ...payload });
+    }
+  }
+
 
 
     recentSpawns.push({ wx: payload.wx, wy: payload.wy, r: payload.r, atMs: surviveElapsedMs });
@@ -1757,6 +1806,7 @@
     surviveElapsedMs = 0;
     spawnCooldownMs = 0;
     lastCountdownSec = 6;
+    lastTargetAtMs = -Infinity;
     pendingAllDeadTimer = 0;
     finishSent = false;
     matchResult = null;
@@ -1923,7 +1973,7 @@
           return;
         }
 
-        spawnCooldownMs -= dtMs; // <-- 이 줄을 추가해 주세요!
+        spawnCooldownMs -= dtMs;
 
         if (spawnCooldownMs <= 0) {
           const diff = getDifficultyParams(surviveElapsedMs);
@@ -1933,13 +1983,13 @@
           else if (roll < diff.tripleChance + diff.doubleChance) burstCount = 2;
 
           for (let k = 0; k < burstCount; k++) {
-            authoritySpawnOne();
+            authoritySpawnOne(k === 0);
           }
           spawnCooldownMs = diff.spawnIntervalMs;
         }
       }
+    }
 
-      }
 
 
     // 2) 내 캐릭터 이동 + 점프
