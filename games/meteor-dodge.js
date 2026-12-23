@@ -2,7 +2,7 @@
     if (elapsedMs < 8000) {
       const k = elapsedMs / 8000;
       return {
-        spawnIntervalMs: Math.round(620 - k * 160),
+        spawnIntervalMs: Math.round(620 - k * 160), // 620 -> 460ms (동시 약 2.8 -> 4.1개)
         telegraphMs: Math.round(1300 - k * 120),
         minR: 54,
         maxR: 72,
@@ -14,24 +14,24 @@
     if (elapsedMs < 17000) {
       const k = (elapsedMs - 8000) / 9000;
       return {
-        spawnIntervalMs: Math.round(420 - k * 120),
-        telegraphMs: Math.round(1180 - k * 120),
+        spawnIntervalMs: Math.round(420 - k * 70),  // 420 -> 350ms (동시 약 4.5 -> 5.5개)
+        telegraphMs: Math.round(1180 - k * 100),
         minR: 60,
         maxR: 84,
-        targetChance: 0.42,
-        doubleChance: 0.50,
-        tripleChance: 0.15 + k * 0.15
+        targetChance: 0.40,
+        doubleChance: 0.45,
+        tripleChance: 0.08 + k * 0.08               // 8% -> 16%
       };
     }
     const k = Math.min(1, (elapsedMs - 17000) / 8000);
     return {
-      spawnIntervalMs: Math.round(285 - k * 75),
-      telegraphMs: Math.round(1120 - k * 130),
+      spawnIntervalMs: Math.round(340 - k * 75),    // 340 -> 265ms (동시 약 5.7 -> 7.6개)
+      telegraphMs: Math.round(1100 - k * 100),      // 1.10초 -> 1.00초
       minR: 66,
       maxR: 92,
-      targetChance: 0.50,
+      targetChance: 0.42,                           // 50% -> 42% (저격 살짝 완화)
       doubleChance: 0.45,
-      tripleChance: 0.28 + k * 0.22
+      tripleChance: 0.16 + k * 0.12                 // 16% -> 28% (최대 50% -> 28%)
     };
   }
 
