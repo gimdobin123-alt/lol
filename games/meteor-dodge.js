@@ -7,10 +7,9 @@
 
   // ===== 720x480 캔버스 기준 사선 2.5D 12각형 아레나 상수 =====
   const ORIGIN_X = 360;
-  const ORIGIN_Y = 250;
-  const SQUASH_Y = 0.56;
+  const ORIGIN_Y = 262; // 상단 25초 타이머 배너와 겹치지 않도록 하향 보정
+  const SQUASH_Y = 0.53;
 
-  // 동심원(12각형) 반지름 — 월드 좌표 기준
   const OUTER_R = 300;         // 노란/검은 빗금 최외곽
   const HAZARD_IN_R = 278;     // 빗금 안쪽 / 회색 외곽 프레임 바깥쪽
   const FRAME_IN_R = 254;      // 회색 외곽 프레임 안쪽 / 벌집 철망 시작
@@ -19,46 +18,87 @@
   const PIPE_R = 98;           // 중앙 기둥을 둘러싼 붉은 원형 파이프
   const HUB_R = 54;            // 중앙 원형 허브 캡
   const BEAM_HALF_W = 10.5;    // 십자(+) 철제 빔 반폭
-  const WALL_H = 30;           // 2.5D 외곽 철판 측면 높이
+  const WALL_H = 28;           // 2.5D 외곽 철판 측면 높이
 
-  // 플레이어 이동 영역 & 물리 (이동 + 점프만)
+  // 플레이어 이동 영역 & 물리 (이동 + 점프)
   const WALK_R = 280;
   const MOVE_SPEED = 240;
   const JUMP_VEL = 420;
   const GRAVITY = 1380;
   const JUMP_BUFFER_TIME = 0.1;
 
-  // 12각형 6개 슬롯 스폰 (중앙 허브를 피해서 원형 분산)
+  // 게임 진행 상수
+  const READY_DURATION_MS = 1500;
+  const SURVIVE_DURATION_MS = 25000;
+  const MATCH_OVER_DELAY_MS = 3000;
+  const METEOR_FALL_MS = 420;     // 운석 본체가 하늘에서 내리꽂히는 구간
+  const METEOR_HIT_RATIO = 0.85;  // 그림자 가장자리 15%는 봐주는 공정한 히트박스
+  const MAX_SCORCH_MARKS = 22;
+
+  const BEST_TIME_KEY = 'meteor-dodge-best-time';
+  const CLEAR_COUNT_KEY = 'meteor-dodge-clears';
+
+  // 12각형 6개 슬롯 스폰 (2명은 상하 대칭, 6명은 원형 분산)
   const SPAWN_RING_R = 128;
-  const SPAWN_ANGLES_DEG = [210, 330, 90, 270, 150, 30];
+  const SPAWN_ANGLES_DEG = [90, 270, 210, 330, 150, 30];
 
   const ARENA_TEX_KEY = 'meteor-dodge-arena-tex';
-
-  // 사진 스타일 운석 그림자 미리보기 4개 (실제 피격 없음, P키 토글)
-  const PREVIEW_SHADOWS = [
-    { wx: -135, wy: -102, maxR: 48, period: 3.1, offset: 0.0 }, // 철망 위
-    { wx:  142, wy:  -12, maxR: 56, period: 3.6, offset: 1.1 }, // 중간 링 걸침
-    { wx:   -8, wy:  262, maxR: 44, period: 2.9, offset: 2.0 }, // 하단 경고 빗금 걸침
-    { wx:  232, wy:   62, maxR: 42, period: 3.4, offset: 0.6 }  // 우측 외곽 림 걸침
-  ];
 
   // ===== 모듈 내부 상태 =====
   let sceneRef = null;
   let context = null;
   let currentTheme = 'light';
 
+  // 그래픽 레이어
   let lavaGfx = null;
   let underPillarGfx = null;
   let arenaImage = null;
+  let scorchGfx = null;
   let shadowGfx = null;
+  let meteorGfx = null;
   let embers = [];
   let lavaBlobs = [];
+  let particles = [];
+  let shockwaves = [];
 
-  let showShadowPreview = true;
-  let previewToggleHandler = null;
-  let elapsedSec = 0;
+  // 상단 배너 & 음소거 & 오버레이
+  let bannerGfx = null;
+  let bannerTopText = null;
+  let bannerMainText = null;
+  let bannerSubText = null;
+  let soundBtnBg = null;
+  let soundBtnText = null;
 
-  // 내 아바타 물리 상태
+  let overlayGfx = null;
+  let overlayTitleText = null;
+  let overlaySubText = null;
+  let overlayBestText = null;
+  let restartBtnGfx = null;
+  let restartBtnText = null;
+  let restartBtnZone = null;
+
+  // 라운드/시간 상태
+  let subPhase = 'READY'; // 'READY' | 'PLAYING' | 'MATCH_OVER'
+  let subElapsedMs = 0;
+  let surviveElapsedMs = 0;
+  let spawnCooldownMs = 0;
+  let meteorSeq = 1;
+  let lastCountdownSec = 6;
+  let matchOverDelayMs = 0;
+  let pendingAllDeadTimer = 0;
+  let finishSent = false;
+  let matchResult = null;
+  let initialSyncTimer = null;
+
+  let bestTimeSec = 0;
+  let clearCount = 0;
+
+  // 운석 · 그을음
+  let meteors = [];
+  let scorchMarks = [];
+  let recentSpawns = []; // { wx, wy, atMs }
+
+  // 내 플레이어 상태
   let myWx = 0;
   let myWy = SPAWN_RING_R;
   let myWz = 0;
@@ -66,16 +106,149 @@
   let myDir = 'down';
   let myOnGround = true;
   let jumpBufferTimer = 0;
+  let myAlive = true;
+  let mySpectating = false;
+  let myElimSent = false;
+  let mySurvivedSec = 0;
 
-  // 원격 플레이어 (다인원 맵 이동·점프 미리보기 지원)
+  // 원격 플레이어 (id -> state)
   const remotes = new Map();
+  let startedWithCount = 1;
+  let eliminatedList = [];
+
+  // 송신 스로틀
   let lastSendTime = -Infinity;
   let lastSentDir = 'down';
   let lastSentMoving = false;
   let lastSentAir = false;
+  let lastSentAlive = true;
   let lastHudText = null;
 
-  // ===== 좌표 / 12각형 수학 유틸 =====
+  // ===== Web Audio 합성 효과음 =====
+  let audioCtx = null;
+  let soundEnabled = true;
+  let lastImpactSfxMs = -Infinity;
+  let lastWhistleSfxMs = -Infinity;
+
+  function ensureAudio() {
+    if (!soundEnabled) return null;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      return audioCtx;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function playTone(freqStart, freqEnd, durationSec, type, gainPeak, delaySec = 0) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime + delaySec;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freqStart, now);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(35, freqEnd), now + durationSec);
+      }
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + durationSec + 0.02);
+    } catch (e) {}
+  }
+
+  function playNoiseBurst(durationSec, gainPeak, startFreq = 850, endFreq = 160) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    try {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.3);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(startFreq, ctx.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(80, endFreq), ctx.currentTime + durationSec);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(gainPeak, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + durationSec);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+    } catch (e) {}
+  }
+
+  function playSfx(kind) {
+    if (!soundEnabled) return;
+    const now = performance.now();
+    if (kind === 'start') {
+      playTone(392, 523.25, 0.12, 'triangle', 0.09, 0);
+      playTone(659.25, 783.99, 0.22, 'triangle', 0.1, 0.1);
+    } else if (kind === 'jump') {
+      playTone(270, 520, 0.085, 'triangle', 0.065);
+    } else if (kind === 'whistle') {
+      if (now - lastWhistleSfxMs < 180) return;
+      lastWhistleSfxMs = now;
+      playTone(540, 175, 0.26, 'sine', 0.032);
+    } else if (kind === 'impact') {
+      if (now - lastImpactSfxMs < 90) return;
+      lastImpactSfxMs = now;
+      playTone(135, 38, 0.22, 'sine', 0.14);
+      playNoiseBurst(0.22, 0.11, 700, 130);
+    } else if (kind === 'die') {
+      playTone(260, 62, 0.36, 'sawtooth', 0.095, 0);
+      playNoiseBurst(0.38, 0.14, 1100, 140);
+    } else if (kind === 'tick') {
+      playTone(880, 660, 0.055, 'triangle', 0.065);
+    } else if (kind === 'win') {
+      playTone(523.25, 523.25, 0.12, 'triangle', 0.1, 0);
+      playTone(659.25, 659.25, 0.12, 'triangle', 0.1, 0.1);
+      playTone(783.99, 783.99, 0.12, 'triangle', 0.1, 0.2);
+      playTone(1046.5, 1046.5, 0.36, 'triangle', 0.11, 0.3);
+    } else if (kind === 'lose') {
+      playTone(392, 360, 0.14, 'sawtooth', 0.055, 0);
+      playTone(330, 290, 0.15, 'sawtooth', 0.055, 0.14);
+      playTone(261.6, 180, 0.32, 'sawtooth', 0.065, 0.28);
+    }
+  }
+
+  // ===== 기록 저장 =====
+  function loadRecords() {
+    try {
+      const bt = parseFloat(localStorage.getItem(BEST_TIME_KEY) || '0');
+      const cc = parseInt(localStorage.getItem(CLEAR_COUNT_KEY) || '0', 10);
+      bestTimeSec = Number.isFinite(bt) && bt > 0 ? bt : 0;
+      clearCount = Number.isFinite(cc) && cc > 0 ? cc : 0;
+    } catch (e) {
+      bestTimeSec = 0;
+      clearCount = 0;
+    }
+  }
+
+  function saveRecords() {
+    try {
+      localStorage.setItem(BEST_TIME_KEY, bestTimeSec.toFixed(1));
+      localStorage.setItem(CLEAR_COUNT_KEY, String(clearCount));
+    } catch (e) {}
+  }
+
+  // ===== 좌표 / 12각형 유틸 =====
   function worldToScreen(wx, wy, wz = 0) {
     return {
       x: ORIGIN_X + wx,
@@ -86,7 +259,6 @@
   function getDodecagonVerts(radius) {
     const verts = [];
     for (let i = 0; i < 12; i++) {
-      // 15도 회전 -> 상·하·좌·우 면이 수평/수직 평면으로 정렬됨
       const ang = ((15 + i * 30) * Math.PI) / 180;
       verts.push({
         x: Math.cos(ang) * radius,
@@ -110,10 +282,9 @@
     const inR = maxR * Math.cos(Math.PI / 12);
     let x = wx;
     let y = wy;
-    // 인접한 두 변 교차 지점까지 매끈하게 밀어내기 위해 2패스 투영
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < 6; i++) {
-        const ang = (i * Math.PI) / 6; // 0, 30, 60, 90, 120, 150도 법선
+        const ang = (i * Math.PI) / 6;
         const cosA = Math.cos(ang);
         const sinA = Math.sin(ang);
         const d = x * cosA + y * sinA;
@@ -143,17 +314,53 @@
     return context.myId || (context.isSoloMode ? 'solo' : (context.isHost ? 'host' : 'client'));
   }
 
-  function updateHud() {
-    if (!context || typeof context.setHudText !== 'function') return;
-    const status = showShadowPreview ? 'ON' : 'OFF';
-    const text = `🌋 Meteor Dodge 맵 미리보기 · [P] 그림자 미리보기: ${status}`;
-    if (text !== lastHudText) {
-      lastHudText = text;
+  function getMyLabel() {
+    if (!context || context.isSoloMode) return '나';
+    return context.myLabel || (context.isHost ? '방장' : 'P?');
+  }
+
+  function isAuthority() {
+    return !context || context.isSoloMode || context.isHost;
+  }
+
+  function getAliveEntries() {
+    const list = [];
+    if (!mySpectating && myAlive) {
+      list.push({ id: getMyId(), label: getMyLabel(), wx: myWx, wy: myWy });
+    }
+    remotes.forEach((r) => {
+      if (!r.spectating && r.alive) {
+        list.push({ id: r.id, label: r.label || 'P?', wx: r.wx, wy: r.wy });
+      }
+    });
+    return list;
+  }
+
+  function getSpectatorIds() {
+    const ids = [];
+    if (mySpectating) ids.push(getMyId());
+    remotes.forEach((r) => {
+      if (r.spectating) ids.push(r.id);
+    });
+    return ids;
+  }
+
+  function recordElimination(id, label) {
+    if (!id) return;
+    if (!eliminatedList.some((e) => e.id === id)) {
+      eliminatedList.push({ id, label: label || 'P?' });
+    }
+  }
+
+  function updateHud(text) {
+    if (text === lastHudText) return;
+    lastHudText = text;
+    if (context && typeof context.setHudText === 'function') {
       context.setHudText(text);
     }
   }
 
-  // ===== 1) 배경 용암 바다 (철망 구멍 아래까지 그대로 비쳐 보임) =====
+  // ===== 1) 배경 용암 바다 & 중앙 지지 기둥 =====
   function initLavaData() {
     lavaBlobs = [];
     for (let i = 0; i < 16; i++) {
@@ -176,26 +383,23 @@
 
     lavaGfx.clear();
 
-    // 기본 용암 바닥 (밝은 주황~호박색, 다크모드에선 약간 깊은 마그마 톤)
     const baseTop = isDark ? 0x9a2a0a : 0xd9480f;
     const baseMid = isDark ? 0xc2410c : 0xf97316;
     const baseBot = isDark ? 0x7c1d0a : 0xea580c;
 
     lavaGfx.fillStyle(baseTop, 1);
-    lavaGfx.fillRect(0, 0, 720, 170);
+    lavaGfx.fillRect(0, 0, 720, 175);
     lavaGfx.fillStyle(baseMid, 1);
-    lavaGfx.fillRect(0, 170, 720, 180);
+    lavaGfx.fillRect(0, 175, 720, 180);
     lavaGfx.fillStyle(baseBot, 1);
-    lavaGfx.fillRect(0, 350, 720, 130);
+    lavaGfx.fillRect(0, 355, 720, 125);
 
-    // 아레나 중앙 직하부 더 밝은 용암 열기
     const heatPulse = 0.5 + 0.5 * Math.sin(t * 1.4);
     lavaGfx.fillStyle(isDark ? 0xf97316 : 0xfb923c, 0.45 + heatPulse * 0.14);
-    lavaGfx.fillEllipse(ORIGIN_X, ORIGIN_Y + 6, 560, 310);
+    lavaGfx.fillEllipse(ORIGIN_X, ORIGIN_Y + 6, 560, 300);
     lavaGfx.fillStyle(0xfacc15, (isDark ? 0.18 : 0.28) + heatPulse * 0.08);
-    lavaGfx.fillEllipse(ORIGIN_X, ORIGIN_Y + 4, 340, 190);
+    lavaGfx.fillEllipse(ORIGIN_X, ORIGIN_Y + 4, 340, 185);
 
-    // 천천히 흐르는 용암 물결/기포
     for (let i = 0; i < lavaBlobs.length; i++) {
       const b = lavaBlobs[i];
       const bx = ((b.x + t * b.speedX) % 860 + 860) % 860 - 70;
@@ -211,25 +415,21 @@
       lavaGfx.fillEllipse(bx, by, b.rx * 2 * pulse, b.ry * 2 * pulse);
     }
 
-    // 가장자리 비네팅
     lavaGfx.lineStyle(18, isDark ? 0x2b0a04 : 0x7c2d12, 0.32);
     lavaGfx.strokeRect(0, 0, 720, 480);
   }
 
-  // ===== 2) 철망 아래 비쳐 보이는 중앙 지지 기둥 =====
   function drawUnderPillar() {
     if (!underPillarGfx) return;
     underPillarGfx.clear();
 
     const colTopY = ORIGIN_Y;
-    const colBotY = ORIGIN_Y + 112;
+    const colBotY = ORIGIN_Y + 108;
     const halfW = 36;
 
-    // 용암과 만나는 기둥 밑동 어두운 그림자
     underPillarGfx.fillStyle(0x27130d, 0.38);
     underPillarGfx.fillEllipse(ORIGIN_X, colBotY, halfW * 2.9, 24);
 
-    // 원통 명암 (좌 어둡게 -> 중 밝게 -> 우 어둡게)
     underPillarGfx.fillStyle(0x3f3c42, 0.88);
     underPillarGfx.fillRect(ORIGIN_X - halfW, colTopY, halfW * 2, colBotY - colTopY);
 
@@ -242,16 +442,14 @@
     underPillarGfx.fillStyle(0x262228, 0.55);
     underPillarGfx.fillRect(ORIGIN_X + halfW - 14, colTopY, 14, colBotY - colTopY);
 
-    // 기둥 가로 띠(철제 보강 링)
     underPillarGfx.fillStyle(0x2d282e, 0.55);
-    underPillarGfx.fillRect(ORIGIN_X - halfW, colTopY + 56, halfW * 2, 7);
+    underPillarGfx.fillRect(ORIGIN_X - halfW, colTopY + 54, halfW * 2, 7);
 
-    // 아래쪽 용암 반사광
     underPillarGfx.fillStyle(0xf97316, 0.32);
     underPillarGfx.fillRect(ORIGIN_X - halfW, colBotY - 14, halfW * 2, 14);
   }
 
-  // ===== 3) 12각형 아레나 텍스처 베이킹 (구멍 뚫린 벌집 철망 + 테두리 + 빔 + 허브) =====
+  // ===== 2) 12각형 아레나 텍스처 베이킹 =====
   function bakeArenaTexture(scene) {
     if (scene.textures.exists(ARENA_TEX_KEY)) {
       scene.textures.remove(ARENA_TEX_KEY);
@@ -267,7 +465,6 @@
       y: ORIGIN_Y + v.y * SQUASH_Y
     }));
 
-    // 3-1) 아레나 외곽 2.5D 측면 철판 벽 (용암과 닿는 앞쪽 면들)
     // 용암 그림자
     ctx.save();
     ctx.translate(ORIGIN_X, ORIGIN_Y + WALL_H + 6);
@@ -278,29 +475,24 @@
     ctx.fill();
     ctx.restore();
 
+    // 2.5D 외곽 측면 철판 벽
     for (let i = 0; i < 12; i++) {
       const p1 = screenTop[i];
       const p2 = screenTop[(i + 1) % 12];
-      // 앞쪽을 향하는 면만 그리기 (p2.x < p1.x 인 시계방향 하단 변)
       if (p2.x >= p1.x) continue;
 
       const midX = (p1.x + p2.x) * 0.5;
       const nx = (midX - ORIGIN_X) / OUTER_R;
       const lum = Math.max(0.55, Math.min(1.05, 0.85 - nx * 0.25));
-      const r = Math.round(78 * lum);
-      const g = Math.round(52 * lum);
-      const b = Math.round(48 * lum);
-
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
       ctx.lineTo(p2.x, p2.y + WALL_H);
       ctx.lineTo(p1.x, p1.y + WALL_H);
       ctx.closePath();
-      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillStyle = `rgb(${Math.round(78 * lum)},${Math.round(52 * lum)},${Math.round(48 * lum)})`;
       ctx.fill();
 
-      // 벽 하단 용암 반사 띠
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y + WALL_H - 6);
       ctx.lineTo(p2.x, p2.y + WALL_H - 6);
@@ -310,8 +502,7 @@
       ctx.fillStyle = 'rgba(249, 115, 22, 0.32)';
       ctx.fill();
 
-      // 최하단 정면 쪽 붉은 LED/포인트 라인
-      if (Math.min(p1.y, p2.y) > ORIGIN_Y + 125) {
+      if (Math.min(p1.y, p2.y) > ORIGIN_Y + 115) {
         ctx.beginPath();
         ctx.moveTo(p1.x + 2, p1.y + WALL_H - 3);
         ctx.lineTo(p2.x - 2, p2.y + WALL_H - 3);
@@ -320,7 +511,6 @@
         ctx.stroke();
       }
 
-      // 면 경계선
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p1.x, p1.y + WALL_H);
@@ -331,26 +521,24 @@
       ctx.stroke();
     }
 
-    // 여기서부터는 상단 평면 (월드 좌표계로 변환 후 SQUASH_Y 스케일 적용)
+    // 상단 평면 좌표계
     ctx.save();
     ctx.translate(ORIGIN_X, ORIGIN_Y);
     ctx.scale(1, SQUASH_Y);
 
-    // 3-2) 내부 벌집 철망 (어두운 철판에 육각 구멍을 destination-out 으로 뚫기)
+    // 벌집 철망
     ctx.save();
     ctx.beginPath();
     traceDodecagon(ctx, 0, 0, FRAME_IN_R + 2);
     ctx.clip();
 
-    // 철망 바탕 (구멍 사이 금속 막대 색)
     ctx.fillStyle = 'rgba(42, 22, 16, 0.94)';
     ctx.fillRect(-FRAME_IN_R - 4, -FRAME_IN_R - 4, (FRAME_IN_R + 4) * 2, (FRAME_IN_R + 4) * 2);
 
-    // 육각형 구멍 뚫기 (뾰족한 육각 벌집 격자)
     ctx.globalCompositeOperation = 'destination-out';
     const stepX = 14.5;
     const stepY = stepX * (SQRT3 / 2);
-    const holeR = 7.0; // 막대 두께 약 2.3px
+    const holeR = 7.0;
     ctx.beginPath();
     let rowIdx = 0;
     for (let y = -FRAME_IN_R - 14; y <= FRAME_IN_R + 14; y += stepY) {
@@ -372,17 +560,15 @@
     ctx.fillStyle = '#000000';
     ctx.fill();
 
-    // 철망 테두리 근처 미세 음영 (입체감)
     ctx.globalCompositeOperation = 'source-over';
     const rimShade = ctx.createRadialGradient(0, 0, FRAME_IN_R * 0.55, 0, 0, FRAME_IN_R);
     rimShade.addColorStop(0, 'rgba(0, 0, 0, 0)');
     rimShade.addColorStop(1, 'rgba(26, 10, 6, 0.34)');
     ctx.fillStyle = rimShade;
     ctx.fillRect(-FRAME_IN_R - 4, -FRAME_IN_R - 4, (FRAME_IN_R + 4) * 2, (FRAME_IN_R + 4) * 2);
-
     ctx.restore();
 
-    // 3-3) 외곽 회색 철제 프레임 링 (HAZARD_IN_R ~ FRAME_IN_R)
+    // 외곽 회색 프레임 링
     ctx.save();
     ctx.beginPath();
     traceDodecagon(ctx, 0, 0, HAZARD_IN_R);
@@ -394,14 +580,12 @@
     ctx.fillStyle = frameGrad;
     ctx.fill('evenodd');
 
-    // 내부 하이라이트 림 라인
     ctx.beginPath();
     traceDodecagon(ctx, 0, 0, FRAME_IN_R + 10);
     ctx.strokeStyle = 'rgba(255, 232, 210, 0.24)';
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // 12개 꼭짓점 이음새 선
     ctx.strokeStyle = 'rgba(24, 18, 18, 0.65)';
     ctx.lineWidth = 2.2;
     for (let i = 0; i < 12; i++) {
@@ -412,7 +596,6 @@
       ctx.stroke();
     }
 
-    // 경계 테두리
     ctx.beginPath();
     traceDodecagon(ctx, 0, 0, FRAME_IN_R);
     ctx.strokeStyle = '#1d1615';
@@ -420,7 +603,7 @@
     ctx.stroke();
     ctx.restore();
 
-    // 3-4) 최외곽 노란/검은 대각선 경고 빗금 테두리 (OUTER_R ~ HAZARD_IN_R)
+    // 노란/검은 사선 경고 빗금
     ctx.save();
     ctx.beginPath();
     traceDodecagon(ctx, 0, 0, OUTER_R);
@@ -433,14 +616,11 @@
     ctx.save();
     ctx.rotate(-Math.PI / 4);
     ctx.fillStyle = '#1f1b1a';
-    const stripePitch = 28;
-    const stripeW = 14;
-    for (let sx = -OUTER_R * 1.6; sx <= OUTER_R * 1.6; sx += stripePitch) {
-      ctx.fillRect(sx, -OUTER_R * 1.6, stripeW, OUTER_R * 3.2);
+    for (let sx = -OUTER_R * 1.6; sx <= OUTER_R * 1.6; sx += 28) {
+      ctx.fillRect(sx, -OUTER_R * 1.6, 14, OUTER_R * 3.2);
     }
     ctx.restore();
 
-    // 테두리 살짝 입체 음영
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -448,7 +628,6 @@
     ctx.stroke();
     ctx.restore();
 
-    // 경고 빗금 안팎 검은 윤곽선
     ctx.strokeStyle = '#161110';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -458,7 +637,7 @@
     traceDodecagon(ctx, 0, 0, HAZARD_IN_R);
     ctx.stroke();
 
-    // 3-5) 중간 12각형 회색 철제 링 (MID_RING_OUT_R ~ MID_RING_IN_R)
+    // 중간 12각 링
     ctx.save();
     ctx.beginPath();
     traceDodecagon(ctx, 0, 0, MID_RING_OUT_R);
@@ -488,18 +667,15 @@
     ctx.stroke();
     ctx.restore();
 
-    // 3-6) 4방향 십자(+) 철제 빔
-    const beamAngles = [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2];
+    // 십자 철제 빔
     const beamLen = FRAME_IN_R * Math.cos(Math.PI / 12) + 4;
-    beamAngles.forEach((ang) => {
+    [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2].forEach((ang) => {
       ctx.save();
       ctx.rotate(ang);
 
-      // 빔 아래 그림자
       ctx.fillStyle = 'rgba(18, 8, 4, 0.36)';
       ctx.fillRect(HUB_R - 6, -BEAM_HALF_W + 6, beamLen - (HUB_R - 6), BEAM_HALF_W * 2);
 
-      // 빔 본체
       const bg = ctx.createLinearGradient(0, -BEAM_HALF_W, 0, BEAM_HALF_W);
       bg.addColorStop(0, '#968b89');
       bg.addColorStop(0.5, '#786e6c');
@@ -507,7 +683,6 @@
       ctx.fillStyle = bg;
       ctx.fillRect(HUB_R - 6, -BEAM_HALF_W, beamLen - (HUB_R - 6), BEAM_HALF_W * 2);
 
-      // 빔 외곽선 & 중앙 하이라이트 선
       ctx.strokeStyle = '#1e1716';
       ctx.lineWidth = 2.2;
       ctx.strokeRect(HUB_R - 6, -BEAM_HALF_W, beamLen - (HUB_R - 6), BEAM_HALF_W * 2);
@@ -519,7 +694,6 @@
       ctx.lineTo(beamLen - 4, -2);
       ctx.stroke();
 
-      // 중간 링 / 외곽 연결부 리벳
       ctx.fillStyle = '#332d2d';
       [MID_RING_IN_R - 2, beamLen - 12].forEach((rx) => {
         ctx.beginPath();
@@ -527,34 +701,29 @@
         ctx.arc(rx, 4.5, 2.2, 0, Math.PI * 2);
         ctx.fill();
       });
-
       ctx.restore();
     });
 
-    // 3-7) 중앙 기둥을 둘러싼 붉은 원형 파이프 링
+    // 붉은 원형 파이프 링
     ctx.save();
-    // 그림자
     ctx.beginPath();
     ctx.arc(0, 7, PIPE_R, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(24, 8, 4, 0.42)';
     ctx.lineWidth = 9;
     ctx.stroke();
 
-    // 어두운 테두리
     ctx.beginPath();
     ctx.arc(0, 0, PIPE_R, 0, Math.PI * 2);
     ctx.strokeStyle = '#3b100e';
     ctx.lineWidth = 11;
     ctx.stroke();
 
-    // 붉은 파이프 본체
     ctx.beginPath();
     ctx.arc(0, 0, PIPE_R, 0, Math.PI * 2);
     ctx.strokeStyle = '#b43429';
     ctx.lineWidth = 7.5;
     ctx.stroke();
 
-    // 윗면 광택 라인
     ctx.beginPath();
     ctx.arc(0, -1.2, PIPE_R, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(255, 165, 130, 0.45)';
@@ -562,9 +731,8 @@
     ctx.stroke();
     ctx.restore();
 
-    // 3-8) 중앙 원형 허브 캡 (회색 칼라 + 빨간 리벳 8개 + 주황 링 + 어두운 중앙)
+    // 중앙 원형 허브 캡
     ctx.save();
-    // 허브 측면 립
     ctx.beginPath();
     ctx.arc(0, 10, HUB_R, 0, Math.PI * 2);
     ctx.fillStyle = '#363033';
@@ -573,7 +741,6 @@
     ctx.lineWidth = 2.6;
     ctx.stroke();
 
-    // 회색 외곽 칼라
     const hubGrad = ctx.createLinearGradient(0, -HUB_R, 0, HUB_R);
     hubGrad.addColorStop(0, '#857d80');
     hubGrad.addColorStop(1, '#5e5659');
@@ -585,13 +752,10 @@
     ctx.lineWidth = 2.8;
     ctx.stroke();
 
-    // 칼라 위 빨간 볼트/램프 8개
     for (let i = 0; i < 8; i++) {
       const ang = (i * Math.PI) / 4 + Math.PI / 8;
-      const rx = Math.cos(ang) * (HUB_R * 0.83);
-      const ry = Math.sin(ang) * (HUB_R * 0.83);
       ctx.beginPath();
-      ctx.arc(rx, ry, 3.8, 0, Math.PI * 2);
+      ctx.arc(Math.cos(ang) * (HUB_R * 0.83), Math.sin(ang) * (HUB_R * 0.83), 3.8, 0, Math.PI * 2);
       ctx.fillStyle = '#dc2626';
       ctx.fill();
       ctx.strokeStyle = '#450a0a';
@@ -599,7 +763,6 @@
       ctx.stroke();
     }
 
-    // 빛나는 주황-빨강 내부 링
     ctx.beginPath();
     ctx.arc(0, 0, HUB_R * 0.67, 0, Math.PI * 2);
     ctx.fillStyle = '#f97316';
@@ -614,7 +777,6 @@
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // 중앙 어두운 원
     ctx.beginPath();
     ctx.arc(0, 0, HUB_R * 0.43, 0, Math.PI * 2);
     ctx.fillStyle = '#4c1d13';
@@ -624,37 +786,12 @@
     ctx.stroke();
     ctx.restore();
 
-    ctx.restore(); // 월드 좌표 변환 복귀
-
+    ctx.restore();
     tex.refresh();
     return tex;
   }
 
-  // ===== 4) 운석 그림자 스타일 (철망·빔·빗금 위를 덮어 어둡게 표시) =====
-  function drawShadowPreview() {
-    if (!shadowGfx) return;
-    shadowGfx.clear();
-    if (!showShadowPreview) return;
-
-    PREVIEW_SHADOWS.forEach((s) => {
-      const u = ((elapsedSec + s.offset) % s.period) / s.period; // 0 -> 1 반복
-      // 천천히 커지며 짙어짐 (운석 낙하 직전까지)
-      const ease = 0.25 + 0.75 * Math.pow(u, 0.9);
-      const r = s.maxR * ease;
-      const p = worldToScreen(s.wx, s.wy, 0);
-
-      // 사진처럼 평면 타원형 검은 반투명 그림자
-      const fillAlpha = 0.18 + 0.34 * u;
-      shadowGfx.fillStyle(0x110c10, fillAlpha);
-      shadowGfx.fillEllipse(p.x, p.y, r * 2, r * 2 * SQUASH_Y);
-
-      // 살짝 또렷한 어두운 외곽선
-      shadowGfx.lineStyle(2, 0x090608, Math.min(0.75, fillAlpha + 0.18));
-      shadowGfx.strokeEllipse(p.x, p.y, r * 2, r * 2 * SQUASH_Y);
-    });
-  }
-
-  // ===== 5) 외곽에서 떠오르는 작은 불씨 =====
+  // ===== 3) 외곽 불씨 & 파티클 =====
   function createEmbers(scene) {
     embers = [];
     for (let i = 0; i < 12; i++) {
@@ -675,19 +812,604 @@
   }
 
   function animateEmbers(time, dt) {
-    const isDark = currentTheme === 'dark';
-    const col = isDark ? 0xfb923c : 0xfef9c3;
+    const col = currentTheme === 'dark' ? 0xfb923c : 0xfef9c3;
     embers.forEach((e) => {
       e.y -= e.speed * dt;
       if (e.y < -12) e.y = 492;
-      const x = e.baseX + Math.sin(time * 0.002 + e.phase) * e.drift;
-      const alpha = 0.28 + 0.36 * (0.5 + 0.5 * Math.sin(time * 0.0045 + e.phase));
-      e.el.setPosition(x, e.y);
-      e.el.setFillStyle(col, alpha);
+      e.el.setPosition(e.baseX + Math.sin(time * 0.002 + e.phase) * e.drift, e.y);
+      e.el.setFillStyle(col, 0.28 + 0.36 * (0.5 + 0.5 * Math.sin(time * 0.0045 + e.phase)));
     });
   }
 
-  // ===== 아바타 배치 / 동기화 =====
+  function spawnExplosionFx(scene, wx, wy, radius, isPlayerKill = false) {
+    if (!scene) return;
+    const p = worldToScreen(wx, wy, 0);
+
+    // 그을음 자국 기록
+    scorchMarks.push({ wx, wy, r: radius * 0.92, age: 0, maxAge: 2.3 });
+    if (scorchMarks.length > MAX_SCORCH_MARKS) scorchMarks.shift();
+
+    // 착탄 파동 링
+    const ring = scene.add.graphics().setPosition(p.x, p.y).setDepth(1180);
+    ring.fillStyle(isPlayerKill ? 0xef4444 : 0xfef08a, isPlayerKill ? 0.55 : 0.48);
+    ring.fillEllipse(0, 0, radius * 2.0, radius * 2.0 * SQUASH_Y);
+    ring.lineStyle(4, 0xf97316, 0.95);
+    ring.strokeEllipse(0, 0, radius * 2.05, radius * 2.05 * SQUASH_Y);
+    ring.setScale(0.28);
+    shockwaves.push(ring);
+
+    scene.tweens.add({
+      targets: ring,
+      scaleX: isPlayerKill ? 1.35 : 1.15,
+      scaleY: isPlayerKill ? 1.35 : 1.15,
+      alpha: 0,
+      duration: isPlayerKill ? 420 : 300,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        shockwaves = shockwaves.filter((item) => item !== ring);
+        if (ring && ring.scene) ring.destroy();
+      }
+    });
+
+    // 용암 불꽃 파편
+    const count = isPlayerKill ? 18 : 11;
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const spd = (isPlayerKill ? 90 : 65) + Math.random() * 125;
+      const size = (isPlayerKill ? 3.5 : 2.8) + Math.random() * 3.0;
+      const col = i % 3 === 0 ? 0xfef08a : (i % 2 === 0 ? 0xf97316 : 0xdc2626);
+      const dot = scene.add.circle(p.x, p.y - 4, size, col, 1).setDepth(1220);
+      particles.push({
+        el: dot,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd * SQUASH_Y - (85 + Math.random() * 110),
+        life: 0.36 + Math.random() * 0.3,
+        age: 0,
+        gravity: 420
+      });
+    }
+
+    // 검은 연기 구름
+    const smokeCount = isPlayerKill ? 5 : 3;
+    for (let i = 0; i < smokeCount; i++) {
+      const puff = scene.add.circle(
+        p.x + (Math.random() - 0.5) * radius * 0.65,
+        p.y - 4 + (Math.random() - 0.5) * radius * 0.25,
+        9 + Math.random() * 8,
+        0x292524,
+        0.55
+      ).setDepth(1210);
+      particles.push({
+        el: puff,
+        vx: (Math.random() - 0.5) * 28,
+        vy: -36 - Math.random() * 34,
+        life: 0.45 + Math.random() * 0.25,
+        age: 0,
+        gravity: -18
+      });
+    }
+
+    if (scene.cameras && scene.cameras.main) {
+      if (isPlayerKill) {
+        scene.cameras.main.shake(200, 0.011);
+      } else {
+        scene.cameras.main.shake(90, Math.min(0.007, 0.002 + radius * 0.00007));
+      }
+    }
+  }
+
+  function spawnConfettiBurst(scene) {
+    if (!scene) return;
+    const colors = [0xfacc15, 0x22c55e, 0x3b82f6, 0xf97316, 0xf43f5e, 0x22d3ee, 0xffffff];
+    for (let i = 0; i < 38; i++) {
+      const x = 360 + (Math.random() - 0.5) * 200;
+      const y = 210 + (Math.random() - 0.5) * 40;
+      const rect = scene.add.rectangle(x, y, 7, 7, colors[i % colors.length], 1).setDepth(2100);
+      particles.push({
+        el: rect,
+        vx: (Math.random() - 0.5) * 290,
+        vy: -180 - Math.random() * 140,
+        life: 1.45 + Math.random() * 0.7,
+        age: 0,
+        gravity: 340,
+        spin: (Math.random() - 0.5) * 10
+      });
+    }
+  }
+
+  function updateParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.age += dt;
+      if (p.age >= p.life) {
+        if (p.el && p.el.scene) p.el.destroy();
+        particles.splice(i, 1);
+        continue;
+      }
+      p.vy += p.gravity * dt;
+      p.el.x += p.vx * dt;
+      p.el.y += p.vy * dt;
+      if (p.spin) p.el.rotation += p.spin * dt;
+      p.el.setAlpha(Math.max(0, 1 - p.age / p.life));
+    }
+  }
+
+  // ===== 4) 운석 생성 · 렌더링 (사진 스타일 그림자 + 낙하 바위 + 그을음) =====
+  function getDifficultyParams(elapsedMs) {
+    if (elapsedMs < 8000) {
+      const k = elapsedMs / 8000;
+      return {
+        spawnIntervalMs: Math.round(950 - k * 230),
+        telegraphMs: Math.round(1350 - k * 100),
+        minR: 36,
+        maxR: 48,
+        targetChance: 0.16,
+        doubleChance: k > 0.75 ? 0.2 : 0
+      };
+    }
+    if (elapsedMs < 17000) {
+      const k = (elapsedMs - 8000) / 9000;
+      return {
+        spawnIntervalMs: Math.round(620 - k * 180),
+        telegraphMs: Math.round(1180 - k * 120),
+        minR: 38,
+        maxR: 54,
+        targetChance: 0.30,
+        doubleChance: 0.25 + k * 0.1
+      };
+    }
+    const k = Math.min(1, (elapsedMs - 17000) / 8000);
+    return {
+      spawnIntervalMs: Math.round(390 - k * 115),
+      telegraphMs: Math.round(1080 - k * 130),
+      minR: 34,
+      maxR: 58,
+      targetChance: 0.40,
+      doubleChance: 0.35 + k * 0.12
+    };
+  }
+
+  function pickMeteorPosition(radius) {
+    const alive = getAliveEntries();
+    const diff = getDifficultyParams(surviveElapsedMs);
+    const useTarget = alive.length > 0 && Math.random() < diff.targetChance;
+
+    const maxDist = WALK_R - radius * 0.25;
+    let best = { wx: 0, wy: 0 };
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      let wx = 0;
+      let wy = 0;
+      if (useTarget && attempt < 4) {
+        const target = alive[Math.floor(Math.random() * alive.length)];
+        const jitterR = 14 + Math.random() * 58;
+        const ang = Math.random() * Math.PI * 2;
+        wx = target.wx + Math.cos(ang) * jitterR;
+        wy = target.wy + Math.sin(ang) * jitterR;
+      } else {
+        const rr = Math.sqrt(Math.random()) * maxDist;
+        const ang = Math.random() * Math.PI * 2;
+        wx = Math.cos(ang) * rr;
+        wy = Math.sin(ang) * rr;
+      }
+
+      const clamped = clampToDodecagon(wx, wy, maxDist);
+      best = clamped;
+
+      const tooClose = recentSpawns.some(
+        (s) => Math.hypot(s.wx - clamped.wx, s.wy - clamped.wy) < 52
+      );
+      if (!tooClose) break;
+    }
+
+    return best;
+  }
+
+  function spawnMeteorEntity(data) {
+    const seed = typeof data.seed === 'number' ? data.seed : Math.random() * 1000;
+    const verts = [];
+    const vertCount = 9;
+    for (let i = 0; i < vertCount; i++) {
+      const a = (i * Math.PI * 2) / vertCount;
+      const noise = 0.8 + 0.32 * Math.abs(Math.sin(seed + i * 2.31));
+      verts.push({ ang: a, k: noise });
+    }
+    meteors.push({
+      id: data.id || meteorSeq++,
+      wx: data.wx,
+      wy: data.wy,
+      r: data.r,
+      elapsedMs: 0,
+      durationMs: data.durationMs || 1200,
+      fallMs: Math.min(data.fallMs || METEOR_FALL_MS, (data.durationMs || 1200) * 0.65),
+      rot: seed % (Math.PI * 2),
+      rotSpeed: (seed % 2 > 1 ? 1 : -1) * (4.5 + (seed % 3.5)),
+      verts,
+      whistled: false
+    });
+  }
+
+  function authoritySpawnOne() {
+    const remainMs = SURVIVE_DURATION_MS - surviveElapsedMs;
+    const diff = getDifficultyParams(surviveElapsedMs);
+    const r = Math.round(diff.minR + Math.random() * (diff.maxR - diff.minR));
+    const maxAllowedDur = Math.max(820, remainMs - 100);
+    const dur = Math.round(Math.min(maxAllowedDur, Math.max(920, diff.telegraphMs + (Math.random() - 0.5) * 180)));
+    if (remainMs < 950) return;
+
+    const pos = pickMeteorPosition(r);
+    const payload = {
+      id: meteorSeq++,
+      wx: Math.round(pos.wx * 10) / 10,
+      wy: Math.round(pos.wy * 10) / 10,
+      r,
+      durationMs: dur,
+      fallMs: METEOR_FALL_MS,
+      seed: Math.round(Math.random() * 10000) / 10
+    };
+
+    recentSpawns.push({ wx: payload.wx, wy: payload.wy, atMs: surviveElapsedMs });
+    spawnMeteorEntity(payload);
+
+    if (context && !context.isSoloMode && context.isHost && typeof context.sendGameEvent === 'function') {
+      context.sendGameEvent({ event: 'spawnMeteor', ...payload });
+    }
+  }
+
+  function updateMeteors(dt, dtMs) {
+    // 오래된 스폰 기록 정리
+    for (let i = recentSpawns.length - 1; i >= 0; i--) {
+      if (surviveElapsedMs - recentSpawns[i].atMs > 450) {
+        recentSpawns.splice(i, 1);
+      }
+    }
+
+    for (let i = meteors.length - 1; i >= 0; i--) {
+      const m = meteors[i];
+      m.elapsedMs += dtMs;
+      m.rot += m.rotSpeed * dt;
+
+      const remainMs = m.durationMs - m.elapsedMs;
+      if (remainMs <= m.fallMs && !m.whistled) {
+        m.whistled = true;
+        playSfx('whistle');
+      }
+
+      if (m.elapsedMs >= m.durationMs) {
+        meteors.splice(i, 1);
+        onMeteorImpact(m);
+      }
+    }
+  }
+
+  function onMeteorImpact(m) {
+    let hitMe = false;
+    if (subPhase === 'PLAYING' && !mySpectating && myAlive) {
+      const dist = Math.hypot(myWx - m.wx, myWy - m.wy);
+      if (dist <= m.r * METEOR_HIT_RATIO) {
+        hitMe = true;
+      }
+    }
+
+    spawnExplosionFx(sceneRef, m.wx, m.wy, m.r, hitMe);
+    playSfx('impact');
+
+    if (hitMe) {
+      handleLocalElimination();
+    }
+  }
+
+  function drawScorchMarks(dt) {
+    if (!scorchGfx) return;
+    scorchGfx.clear();
+
+    for (let i = scorchMarks.length - 1; i >= 0; i--) {
+      const s = scorchMarks[i];
+      s.age += dt;
+      if (s.age >= s.maxAge) {
+        scorchMarks.splice(i, 1);
+        continue;
+      }
+      const p = worldToScreen(s.wx, s.wy, 0);
+      const u = s.age / s.maxAge;
+      const fade = 1 - u;
+
+      scorchGfx.fillStyle(0x140b08, 0.42 * fade);
+      scorchGfx.fillEllipse(p.x, p.y, s.r * 2, s.r * 2 * SQUASH_Y);
+
+      if (u < 0.45) {
+        const hot = 1 - u / 0.45;
+        scorchGfx.fillStyle(0xf97316, 0.35 * hot);
+        scorchGfx.fillEllipse(p.x, p.y, s.r * 1.1, s.r * 1.1 * SQUASH_Y);
+      }
+    }
+  }
+
+  function drawMeteorShadowsAndBodies() {
+    if (!shadowGfx || !meteorGfx) return;
+    shadowGfx.clear();
+    meteorGfx.clear();
+
+    meteors.forEach((m) => {
+      const u = Math.min(1, Math.max(0, m.elapsedMs / m.durationMs));
+      const p = worldToScreen(m.wx, m.wy, 0);
+
+      // 사진 스타일 평면 반투명 검은 그림자 (초반 55% 동안 최종 크기 도달, 이후 진해지며 임박 예고)
+      const sizeEase = u < 0.55 ? (0.48 + (u / 0.55) * 0.52) : 1.0;
+      const r = m.r * sizeEase;
+      const fillAlpha = 0.16 + 0.40 * Math.pow(u, 1.1);
+      const strokeAlpha = Math.min(0.84, fillAlpha + 0.22);
+
+      shadowGfx.fillStyle(0x0f090d, fillAlpha);
+      shadowGfx.fillEllipse(p.x, p.y, r * 2, r * 2 * SQUASH_Y);
+
+      // 낙하 임박 시 그림자 안쪽이 더 짙어지는 자연스러운 본영(umbra)
+      if (u > 0.55) {
+        const k = (u - 0.55) / 0.45;
+        shadowGfx.fillStyle(0x050204, 0.26 * k);
+        shadowGfx.fillEllipse(p.x, p.y, r * 1.32, r * 1.32 * SQUASH_Y);
+      }
+
+      shadowGfx.lineStyle(2, 0x070406, strokeAlpha);
+      shadowGfx.strokeEllipse(p.x, p.y, r * 2, r * 2 * SQUASH_Y);
+
+      // 낙하 구간: 불타는 운석 본체와 꼬리
+      const remainMs = m.durationMs - m.elapsedMs;
+      if (remainMs <= m.fallMs) {
+        const fallU = Math.min(1, Math.max(0, 1 - remainMs / m.fallMs));
+        const accel = Math.pow(fallU, 1.35);
+        const mx = p.x + 175 * (1 - accel);
+        const my = p.y - 340 * (1 - accel);
+        const rockR = Math.max(14, m.r * 0.56);
+
+        // 화염 꼬리 (사선 상단 방향)
+        const dirLen = Math.hypot(175, -340);
+        const tx = (175 / dirLen);
+        const ty = (-340 / dirLen);
+        const nx = -ty;
+        const ny = tx;
+        const tailLen = rockR * (3.2 + fallU * 1.4);
+
+        const outerTail = [
+          { x: mx + nx * rockR * 0.9, y: my + ny * rockR * 0.9 },
+          { x: mx + tx * tailLen, y: my + ty * tailLen },
+          { x: mx - nx * rockR * 0.9, y: my - ny * rockR * 0.9 }
+        ];
+        meteorGfx.fillStyle(0xef4444, 0.72);
+        meteorGfx.fillPoints(outerTail, true);
+
+        const midTail = [
+          { x: mx + nx * rockR * 0.58, y: my + ny * rockR * 0.58 },
+          { x: mx + tx * tailLen * 0.72, y: my + ty * tailLen * 0.72 },
+          { x: mx - nx * rockR * 0.58, y: my - ny * rockR * 0.58 }
+        ];
+        meteorGfx.fillStyle(0xf97316, 0.86);
+        meteorGfx.fillPoints(midTail, true);
+
+        const coreTail = [
+          { x: mx + nx * rockR * 0.28, y: my + ny * rockR * 0.28 },
+          { x: mx + tx * tailLen * 0.44, y: my + ty * tailLen * 0.44 },
+          { x: mx - nx * rockR * 0.28, y: my - ny * rockR * 0.28 }
+        ];
+        meteorGfx.fillStyle(0xfef08a, 0.95);
+        meteorGfx.fillPoints(coreTail, true);
+
+        // 화염 아우라
+        meteorGfx.fillStyle(0xf97316, 0.42);
+        meteorGfx.fillCircle(mx, my, rockR * 1.38);
+
+        // 울퉁불퉁한 화산암 운석 다각형
+        const pts = m.verts.map((v) => ({
+          x: mx + Math.cos(v.ang + m.rot) * rockR * v.k,
+          y: my + Math.sin(v.ang + m.rot) * rockR * v.k
+        }));
+        meteorGfx.fillStyle(0x3f1d14, 1);
+        meteorGfx.fillPoints(pts, true);
+
+        // 마그마 균열 포인트 & 테두리
+        meteorGfx.fillStyle(0xf97316, 0.95);
+        meteorGfx.fillCircle(mx - rockR * 0.2, my + rockR * 0.16, rockR * 0.34);
+        meteorGfx.fillStyle(0xfef08a, 0.95);
+        meteorGfx.fillCircle(mx - rockR * 0.26, my + rockR * 0.22, rockR * 0.16);
+
+        meteorGfx.lineStyle(2.4, 0xfb923c, 1);
+        meteorGfx.strokePoints(pts, true);
+      }
+    });
+  }
+
+  // ===== 5) 상단 생존 타이머 배너 & 음소거 버튼 & 결과 오버레이 =====
+  function createBannerAndControls(scene) {
+    bannerGfx = scene.add.graphics().setDepth(1500);
+
+    bannerTopText = scene.add.text(360, 23, '', {
+      fontSize: '12px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      fontStyle: 'bold',
+      color: '#fde047'
+    }).setOrigin(0.5).setDepth(1510);
+
+    bannerMainText = scene.add.text(360, 44, '', {
+      fontSize: '21px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      fontStyle: 'bold',
+      color: '#f8fafc'
+    }).setOrigin(0.5).setDepth(1510);
+
+    bannerSubText = scene.add.text(360, 65, '', {
+      fontSize: '11.5px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      color: '#cbd5e1'
+    }).setOrigin(0.5).setDepth(1510);
+
+    soundBtnBg = scene.add.rectangle(686, 28, 36, 30, 0x0f172a, 0.72)
+      .setStrokeStyle(1.5, 0xffffff, 0.35)
+      .setDepth(1600)
+      .setInteractive({ useHandCursor: true });
+
+    soundBtnText = scene.add.text(686, 28, soundEnabled ? '🔊' : '🔇', {
+      fontSize: '15px',
+      fontFamily: 'Malgun Gothic, sans-serif'
+    }).setOrigin(0.5).setDepth(1605);
+
+    soundBtnBg.on('pointerdown', () => {
+      soundEnabled = !soundEnabled;
+      soundBtnText.setText(soundEnabled ? '🔊' : '🔇');
+      if (soundEnabled) playSfx('jump');
+    });
+  }
+
+  function renderBanner() {
+    if (!bannerGfx) return;
+    bannerGfx.clear();
+
+    const bx = 222;
+    const by = 10;
+    const bw = 276;
+    const bh = 74;
+
+    const remainMs = Math.max(0, SURVIVE_DURATION_MS - surviveElapsedMs);
+    const remainSec = remainMs / 1000;
+    const isUrgent = subPhase === 'PLAYING' && remainSec <= 5.0;
+    const borderCol = subPhase === 'MATCH_OVER'
+      ? (matchResult && matchResult.isWin ? 0x22c55e : 0xf97316)
+      : (isUrgent ? 0xef4444 : 0xf97316);
+
+    bannerGfx.fillStyle(0x0f172a, 0.86);
+    bannerGfx.fillRoundedRect(bx, by, bw, bh, 12);
+    bannerGfx.lineStyle(3, borderCol, 0.96);
+    bannerGfx.strokeRoundedRect(bx, by, bw, bh, 12);
+
+    // 진행 바
+    const barX = bx + 16;
+    const barY = by + bh - 10;
+    const barW = bw - 32;
+    const ratio = subPhase === 'READY'
+      ? Math.max(0, Math.min(1, 1 - subElapsedMs / READY_DURATION_MS))
+      : (subPhase === 'PLAYING' ? Math.max(0, Math.min(1, remainMs / SURVIVE_DURATION_MS)) : 0);
+
+    bannerGfx.fillStyle(0x334155, 0.9);
+    bannerGfx.fillRoundedRect(barX, barY, barW, 5, 3);
+    if (ratio > 0) {
+      bannerGfx.fillStyle(subPhase === 'READY' ? 0xfacc15 : (isUrgent ? 0xef4444 : 0xf97316), 1);
+      bannerGfx.fillRoundedRect(barX, barY, barW * ratio, 5, 3);
+    }
+
+    if (context && context.isSoloMode) {
+      bannerTopText.setText(`혼자 플레이  ·  최고 ${bestTimeSec.toFixed(1)}초`);
+    } else {
+      const aliveCount = getAliveEntries().length;
+      bannerTopText.setText(`METEOR DODGE  ·  생존 ${aliveCount}/${startedWithCount}`);
+    }
+
+    if (subPhase === 'READY') {
+      bannerMainText.setText('준비하세요!').setColor('#fef08a');
+      bannerSubText.setText('검은 그림자를 피해 끝까지 버티세요!');
+    } else if (subPhase === 'PLAYING') {
+      bannerMainText
+        .setText(`${remainSec.toFixed(1)}초`)
+        .setColor(isUrgent ? '#fb7185' : '#f8fafc');
+      if (mySpectating) {
+        bannerSubText.setText('관전 중 (다음 라운드 참가)');
+      } else if (!myAlive) {
+        bannerSubText.setText('탈락! 남은 친구들 관전 중...');
+      } else {
+        bannerSubText.setText('그림자 밖으로 이동! (맞으면 즉시 탈락)');
+      }
+    } else if (subPhase === 'MATCH_OVER' && matchResult) {
+      const view = buildPersonalResult(matchResult);
+      bannerMainText
+        .setText(view.title)
+        .setColor(view.isWin ? '#4ade80' : (view.isDraw ? '#fde047' : '#f87171'));
+      bannerSubText.setText(view.sub);
+    }
+  }
+
+  function createOverlay(scene) {
+    overlayGfx = scene.add.graphics().setDepth(2000).setVisible(false);
+
+    overlayTitleText = scene.add.text(360, 206, '', {
+      fontSize: '29px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      fontStyle: 'bold',
+      color: '#ffffff'
+    }).setOrigin(0.5).setDepth(2010).setVisible(false);
+
+    overlaySubText = scene.add.text(360, 246, '', {
+      fontSize: '15.5px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      color: '#e2e8f0'
+    }).setOrigin(0.5).setDepth(2010).setVisible(false);
+
+    overlayBestText = scene.add.text(360, 274, '', {
+      fontSize: '14px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      fontStyle: 'bold',
+      color: '#fde047'
+    }).setOrigin(0.5).setDepth(2010).setVisible(false);
+
+    restartBtnGfx = scene.add.graphics().setDepth(2005).setVisible(false);
+    restartBtnText = scene.add.text(360, 316, '다시 하기 (R / Enter)', {
+      fontSize: '16px',
+      fontFamily: 'Malgun Gothic, sans-serif',
+      fontStyle: 'bold',
+      color: '#0f172a'
+    }).setOrigin(0.5).setDepth(2015).setVisible(false);
+
+    restartBtnZone = scene.add.zone(360, 316, 200, 44)
+      .setDepth(2020)
+      .setInteractive({ useHandCursor: true })
+      .setVisible(false);
+
+    restartBtnZone.on('pointerdown', () => {
+      if (context && context.isSoloMode && subPhase === 'MATCH_OVER') {
+        restartSoloGame();
+      }
+    });
+  }
+
+  function showMatchOverlay(view) {
+    if (!overlayGfx) return;
+    overlayGfx.clear();
+    overlayGfx.fillStyle(0x0f172a, 0.72);
+    overlayGfx.fillRect(0, 0, 720, 480);
+    overlayGfx.fillStyle(0x1e293b, 0.94);
+    overlayGfx.fillRoundedRect(160, 162, 400, 192, 16);
+    overlayGfx.lineStyle(3, view.isWin ? 0x22c55e : (view.isDraw ? 0xfacc15 : 0xef4444), 1);
+    overlayGfx.strokeRoundedRect(160, 162, 400, 192, 16);
+    overlayGfx.setVisible(true);
+
+    overlayTitleText.setText(view.title).setVisible(true);
+    overlaySubText.setText(view.sub).setVisible(true);
+
+    if (context && context.isSoloMode) {
+      const clearMsg = clearCount > 0 ? ` · 생존 성공 ${clearCount}회` : '';
+      overlayBestText.setText(`최고 기록: ${bestTimeSec.toFixed(1)}초${clearMsg}`).setVisible(true);
+      restartBtnGfx.clear();
+      restartBtnGfx.fillStyle(0x22c55e, 1);
+      restartBtnGfx.fillRoundedRect(260, 294, 200, 44, 10);
+      restartBtnGfx.setVisible(true);
+      restartBtnText.setVisible(true);
+      restartBtnZone.setVisible(true);
+    } else {
+      overlayBestText.setText('잠시 후 결과 화면으로 이동합니다...').setVisible(true);
+      restartBtnGfx.setVisible(false);
+      restartBtnText.setVisible(false);
+      restartBtnZone.setVisible(false);
+    }
+  }
+
+  function hideMatchOverlay() {
+    if (overlayGfx) overlayGfx.setVisible(false);
+    if (overlayTitleText) overlayTitleText.setVisible(false);
+    if (overlaySubText) overlaySubText.setVisible(false);
+    if (overlayBestText) overlayBestText.setVisible(false);
+    if (restartBtnGfx) restartBtnGfx.setVisible(false);
+    if (restartBtnText) restartBtnText.setVisible(false);
+    if (restartBtnZone) restartBtnZone.setVisible(false);
+  }
+
+  // ===== 6) 아바타 & 네트워크 동기화 =====
   function resetAvatarVisual(avatar) {
     if (!avatar) return;
     avatar.container.setVisible(true);
@@ -699,7 +1421,7 @@
     avatar.tag.setY(-49);
     avatar.shadow.setVisible(true);
     avatar.shadow.setScale(1, 1);
-    avatar.shadow.setAlpha(currentTheme === 'dark' ? 0.34 : 0.24);
+    avatar.shadow.setAlpha(currentTheme === 'dark' ? 0.34 : 0.26);
     avatar.dir = null;
     avatar.walkPhase = 0;
     avatar.walkBlend = 0;
@@ -724,15 +1446,34 @@
 
   function sendMyPosition(movingFlag) {
     if (!context || context.isSoloMode || !context.isPeerConnected() || typeof context.sendMove !== 'function') return;
+    if (mySpectating) return;
     lastSentDir = myDir;
     lastSentMoving = !!movingFlag;
     lastSentAir = !myOnGround;
+    lastSentAlive = myAlive;
     context.sendMove({
       wx: Math.round(myWx * 10) / 10,
       wy: Math.round(myWy * 10) / 10,
       wz: Math.round(myWz * 10) / 10,
       dir: myDir,
-      moving: lastSentMoving
+      moving: lastSentMoving,
+      alive: myAlive,
+      spectating: mySpectating
+    });
+  }
+
+  function sendMatchState(targetId = null) {
+    if (!context || context.isSoloMode || !context.isHost || typeof context.sendGameEvent !== 'function') return;
+    context.sendGameEvent({
+      event: 'stateSync',
+      targetId,
+      subPhase,
+      subElapsedMs: Math.round(subElapsedMs),
+      surviveElapsedMs: Math.round(surviveElapsedMs),
+      startedWithCount,
+      aliveIds: getAliveEntries().map((e) => e.id),
+      spectatorIds: getSpectatorIds(),
+      matchResult
     });
   }
 
@@ -745,6 +1486,10 @@
     myDir = 'down';
     myOnGround = true;
     jumpBufferTimer = 0;
+    myAlive = true;
+    mySpectating = false;
+    myElimSent = false;
+    mySurvivedSec = 0;
     if (context && context.myAvatar) {
       resetAvatarVisual(context.myAvatar);
       syncAvatarTransform(context.myAvatar, myWx, myWy, 0);
@@ -752,13 +1497,15 @@
     sendMyPosition(false);
   }
 
-  function registerRemotePlayer(player) {
+  function registerRemotePlayer(player, markAsSpectator = false) {
     if (!player || !player.id || !context || player.id === getMyId()) return null;
     let r = remotes.get(player.id);
     if (!r) {
       const sp = getSpawnForSlot(player.slot);
       r = {
         id: player.id,
+        slot: player.slot || 2,
+        label: player.label || 'P?',
         wx: sp.wx,
         wy: sp.wy,
         wz: 0,
@@ -767,76 +1514,348 @@
         targetWz: 0,
         dir: 'down',
         isMoving: false,
+        alive: !markAsSpectator,
+        spectating: markAsSpectator,
         lastPacketTime: 0
       };
       remotes.set(player.id, r);
+    } else {
+      r.slot = player.slot || r.slot;
+      r.label = player.label || r.label;
+      if (markAsSpectator) {
+        r.alive = false;
+        r.spectating = true;
+      }
     }
+
     const av = context.getRemoteAvatar ? context.getRemoteAvatar(player.id) : null;
     if (av) {
-      resetAvatarVisual(av);
-      syncAvatarTransform(av, r.wx, r.wy, 0);
+      if (r.spectating || !r.alive) {
+        av.container.setVisible(false);
+      } else {
+        resetAvatarVisual(av);
+        syncAvatarTransform(av, r.wx, r.wy, 0);
+      }
     }
     return r;
   }
 
-  // ===== 생명주기 API =====
+  // ===== 7) 승패 / 탈락 판정 =====
+  function buildPersonalResult(raw) {
+    if (!context || context.isSoloMode) return raw;
+    if (raw.isDraw) return { ...raw, isWin: false };
+    const winnerIds = Array.isArray(raw.winnerIds) ? raw.winnerIds : [];
+    const isWin = winnerIds.includes(getMyId());
+    return {
+      ...raw,
+      isWin,
+      title: isWin ? '🏆 생존 성공!' : '💀 탈락...',
+      sub: raw.summary
+    };
+  }
+
+  function finishMatchWith(result) {
+    if (subPhase === 'MATCH_OVER') return;
+    matchResult = result;
+    subPhase = 'MATCH_OVER';
+    subElapsedMs = 0;
+    matchOverDelayMs = MATCH_OVER_DELAY_MS;
+    pendingAllDeadTimer = 0;
+    meteors = []; // 시간 종료 후 남은 낙하 운석 정리
+
+    const view = buildPersonalResult(result);
+    showMatchOverlay(view);
+    if (view.isWin) {
+      playSfx('win');
+      spawnConfettiBurst(sceneRef);
+    } else if (!view.isDraw) {
+      playSfx('lose');
+    }
+
+    sendMatchState();
+  }
+
+  function evaluateTimeUp() {
+    const alive = getAliveEntries();
+    if (context && context.isSoloMode) {
+      if (myAlive) {
+        const survived = SURVIVE_DURATION_MS / 1000;
+        if (survived > bestTimeSec) bestTimeSec = survived;
+        clearCount += 1;
+        saveRecords();
+        finishMatchWith({
+          title: '🏆 25초 생존 성공!',
+          sub: '운석 비 속에서 끝까지 살아남았습니다!',
+          summary: '25초 생존 성공!',
+          isWin: true,
+          isDraw: false,
+          winnerIds: [getMyId()]
+        });
+      }
+      return;
+    }
+
+    if (alive.length === 0) {
+      finishMatchWith({
+        title: '💀 전원 탈락!',
+        sub: '마지막까지 살아남은 플레이어가 없습니다.',
+        summary: '전원 탈락!',
+        isDraw: true,
+        winnerIds: []
+      });
+    } else {
+      const names = alive.map((a) => a.label);
+      const summary = names.length === 1
+        ? `생존 우승: ${names[0]}!`
+        : `공동 생존: ${names.join(', ')}`;
+      finishMatchWith({
+        title: names.length === 1 ? `🏆 생존 우승: ${names[0]}!` : `🏆 공동 생존 (${names.length}명)!`,
+        sub: summary,
+        summary,
+        isDraw: false,
+        winnerIds: alive.map((a) => a.id)
+      });
+    }
+  }
+
+  function handleLocalElimination() {
+    if (!myAlive || mySpectating || subPhase !== 'PLAYING') return;
+    myAlive = false;
+    mySurvivedSec = Math.min(SURVIVE_DURATION_MS / 1000, surviveElapsedMs / 1000);
+    if (context && context.myAvatar) {
+      context.myAvatar.container.setVisible(false);
+    }
+    playSfx('die');
+
+    if (context && context.isSoloMode) {
+      if (mySurvivedSec > bestTimeSec) {
+        bestTimeSec = mySurvivedSec;
+        saveRecords();
+      }
+      finishMatchWith({
+        title: '💀 운석에 맞았습니다!',
+        sub: `생존 시간: ${mySurvivedSec.toFixed(1)}초 / 25.0초`,
+        summary: `${mySurvivedSec.toFixed(1)}초 생존`,
+        isWin: false,
+        isDraw: false,
+        winnerIds: []
+      });
+      return;
+    }
+
+    recordElimination(getMyId(), getMyLabel());
+    sendMyPosition(false);
+
+    if (!myElimSent && context && typeof context.sendGameEvent === 'function') {
+      myElimSent = true;
+      context.sendGameEvent({
+        event: 'playerEliminated',
+        id: getMyId(),
+        label: getMyLabel(),
+        survivedSec: Math.round(mySurvivedSec * 10) / 10
+      });
+    }
+
+    if (context && context.isHost && getAliveEntries().length === 0) {
+      pendingAllDeadTimer = 0.35;
+    }
+  }
+
+  function restartSoloGame() {
+    hideMatchOverlay();
+    subPhase = 'READY';
+    subElapsedMs = 0;
+    surviveElapsedMs = 0;
+    spawnCooldownMs = 0;
+    lastCountdownSec = 6;
+    pendingAllDeadTimer = 0;
+    finishSent = false;
+    matchResult = null;
+    meteors = [];
+    scorchMarks = [];
+    recentSpawns = [];
+    eliminatedList = [];
+    resetLocalPlayer();
+    renderBanner();
+  }
+
+  // ===== 8) 외부 생명주기 API =====
   function init(scene, ctx) {
     sceneRef = scene;
     context = ctx;
     currentTheme = ctx.theme === 'dark' ? 'dark' : 'light';
-    elapsedSec = 0;
-    lastHudText = null;
+    loadRecords();
+
+    if (initialSyncTimer) {
+      clearTimeout(initialSyncTimer);
+      initialSyncTimer = null;
+    }
+
+    subPhase = 'READY';
+    subElapsedMs = 0;
+    surviveElapsedMs = 0;
+    spawnCooldownMs = 0;
+    meteorSeq = 1;
+    lastCountdownSec = 6;
+    matchOverDelayMs = 0;
+    pendingAllDeadTimer = 0;
+    finishSent = false;
+    matchResult = null;
+
+    meteors = [];
+    scorchMarks = [];
+    recentSpawns = [];
+    particles = [];
+    shockwaves = [];
+    eliminatedList = [];
+    remotes.clear();
+
     lastSendTime = -Infinity;
     lastSentDir = 'down';
     lastSentMoving = false;
     lastSentAir = false;
-    remotes.clear();
+    lastSentAlive = true;
+    lastHudText = null;
+    lastImpactSfxMs = -Infinity;
+    lastWhistleSfxMs = -Infinity;
 
     initLavaData();
     lavaGfx = scene.add.graphics().setDepth(-5000);
     underPillarGfx = scene.add.graphics().setDepth(-4000);
     bakeArenaTexture(scene);
     arenaImage = scene.add.image(360, 240, ARENA_TEX_KEY).setDepth(-2000);
+    scorchGfx = scene.add.graphics().setDepth(-1650);
     shadowGfx = scene.add.graphics().setDepth(-1500);
+    meteorGfx = scene.add.graphics().setDepth(1100);
     createEmbers(scene);
+    createBannerAndControls(scene);
+    createOverlay(scene);
 
     drawLavaFrame(0);
     drawUnderPillar();
-    drawShadowPreview();
+
+    if (!ctx.isSoloMode && ctx.getRemotePlayers) {
+      ctx.getRemotePlayers().forEach((p) => registerRemotePlayer(p, false));
+    }
+    startedWithCount = ctx.isSoloMode ? 1 : 1 + remotes.size;
 
     resetLocalPlayer();
-    if (!ctx.isSoloMode && ctx.getRemotePlayers) {
-      ctx.getRemotePlayers().forEach((p) => registerRemotePlayer(p));
+    renderBanner();
+    updateHud('');
+
+    if (!ctx.isSoloMode && ctx.isHost) {
+      initialSyncTimer = setTimeout(() => {
+        initialSyncTimer = null;
+        if (context && context.isHost && !context.isSoloMode && subPhase !== 'MATCH_OVER') {
+          sendMatchState();
+        }
+      }, 380);
     }
-
-    // [P] 키로 그림자 미리보기 ON/OFF 토글
-    previewToggleHandler = (e) => {
-      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-      if ((e.code === 'KeyP' || (e.key && e.key.toLowerCase() === 'p')) && !e.repeat) {
-        showShadowPreview = !showShadowPreview;
-        drawShadowPreview();
-        updateHud();
-      }
-    };
-    window.addEventListener('keydown', previewToggleHandler);
-
-    updateHud();
   }
 
   function update(scene, time, dt, input) {
     if (!context || !context.myAvatar) return;
-    elapsedSec += dt;
+    const dtMs = dt * 1000;
 
     drawLavaFrame(time);
     animateEmbers(time, dt);
-    drawShadowPreview();
+    drawScorchMarks(dt);
+    updateParticles(dt);
 
+    if (context.isSoloMode && subPhase === 'MATCH_OVER' && input.restartPressed) {
+      restartSoloGame();
+      return;
+    }
+
+    if (subPhase === 'MATCH_OVER') {
+      if (!context.isSoloMode && context.isHost && !finishSent) {
+        matchOverDelayMs -= dtMs;
+        if (matchOverDelayMs <= 0 && typeof context.finishMatch === 'function') {
+          finishSent = true;
+          context.finishMatch({
+            summary: matchResult ? matchResult.summary : '게임 종료'
+          });
+        }
+      }
+      drawMeteorShadowsAndBodies();
+      renderBanner();
+      return;
+    }
+
+    if (input.phase === 'RESULT') {
+      drawMeteorShadowsAndBodies();
+      renderBanner();
+      return;
+    }
+
+    // 1) 진행 단계 & 운석 스폰 (방장 / 솔로)
+    if (subPhase === 'READY') {
+      subElapsedMs += dtMs;
+      if (isAuthority() && subElapsedMs >= READY_DURATION_MS) {
+        subPhase = 'PLAYING';
+        subElapsedMs = 0;
+        surviveElapsedMs = 0;
+        spawnCooldownMs = 150;
+        playSfx('start');
+        sendMatchState();
+      }
+    } else if (subPhase === 'PLAYING') {
+      surviveElapsedMs = Math.min(SURVIVE_DURATION_MS, surviveElapsedMs + dtMs);
+      const remainMs = SURVIVE_DURATION_MS - surviveElapsedMs;
+
+      // 막판 5초 카운트다운 효과음
+      if (remainMs > 0 && remainMs <= 5000) {
+        const sec = Math.ceil(remainMs / 1000);
+        if (sec < lastCountdownSec) {
+          lastCountdownSec = sec;
+          playSfx('tick');
+        }
+      }
+
+      // 전원 탈락 지연 판정
+      if (pendingAllDeadTimer > 0) {
+        pendingAllDeadTimer -= dt;
+        if (pendingAllDeadTimer <= 0 && isAuthority() && getAliveEntries().length === 0) {
+          const names = eliminatedList.map((e) => e.label);
+          finishMatchWith({
+            title: '💀 전원 탈락!',
+            sub: '모두 운석에 맞아 탈락했습니다.',
+            summary: names.length >= 2 ? `전원 탈락! (${names.join(', ')})` : '전원 탈락!',
+            isDraw: true,
+            winnerIds: []
+          });
+          return;
+        }
+      }
+
+      if (isAuthority()) {
+        if (remainMs <= 0) {
+          evaluateTimeUp();
+          return;
+        }
+
+        if (getAliveEntries().length > 0 && remainMs >= 950) {
+          spawnCooldownMs -= dtMs;
+          if (spawnCooldownMs <= 0) {
+            const diff = getDifficultyParams(surviveElapsedMs);
+            authoritySpawnOne();
+            if (Math.random() < diff.doubleChance) {
+              authoritySpawnOne();
+            }
+            spawnCooldownMs = diff.spawnIntervalMs;
+          }
+        }
+      }
+    }
+
+    // 2) 내 캐릭터 이동 + 점프
     let isMoving = false;
-    if (input.canControl) {
+    if (!mySpectating && myAlive && input.canControl) {
       const ix = input.ix || 0;
       const iy = input.iy || 0;
       if (ix !== 0 || iy !== 0) {
         isMoving = true;
+        ensureAudio();
         const len = Math.hypot(ix, iy);
         myWx += (ix / len) * MOVE_SPEED * dt;
         myWy += (iy / len) * MOVE_SPEED * dt;
@@ -852,6 +1871,7 @@
 
       if (input.jumpPressed) {
         jumpBufferTimer = JUMP_BUFFER_TIME;
+        ensureAudio();
       } else if (jumpBufferTimer > 0) {
         jumpBufferTimer = Math.max(0, jumpBufferTimer - dt);
       }
@@ -861,6 +1881,7 @@
         jumpBufferTimer = 0;
         myVz = JUMP_VEL;
         myWz += 0.8;
+        playSfx('jump');
       }
     }
 
@@ -874,14 +1895,28 @@
       }
     }
 
-    syncAvatarTransform(context.myAvatar, myWx, myWy, myWz);
-    context.animateAvatar(context.myAvatar, myDir, isMoving, myWz, false, time, dt);
+    if (!mySpectating && myAlive) {
+      context.myAvatar.container.setVisible(true);
+      syncAvatarTransform(context.myAvatar, myWx, myWy, myWz);
+      context.animateAvatar(context.myAvatar, myDir, isMoving, myWz, false, time, dt);
+      updateHud('');
+    } else if (mySpectating) {
+      context.myAvatar.container.setVisible(false);
+      updateHud('관전 중 (다음 라운드 참가)');
+    } else {
+      context.myAvatar.container.setVisible(false);
+      updateHud(context.isSoloMode ? '' : '탈락! 상대방 관전 중...');
+    }
 
-    // 원격 아바타 보간
+    // 3) 원격 아바타 보간
     if (context.isPeerConnected()) {
       remotes.forEach((r, id) => {
         const av = context.getRemoteAvatar ? context.getRemoteAvatar(id) : null;
         if (!av) return;
+        if (r.spectating || !r.alive) {
+          av.container.setVisible(false);
+          return;
+        }
         const dist = Math.hypot(r.targetWx - r.wx, r.targetWy - r.wy);
         if (dist > 180) {
           r.wx = r.targetWx;
@@ -893,17 +1928,29 @@
           r.wy += (r.targetWy - r.wy) * smooth;
           r.wz += (r.targetWz - r.wz) * smooth;
         }
+        av.container.setVisible(true);
         const remoteMoving = r.isMoving && (performance.now() - r.lastPacketTime < 600);
         syncAvatarTransform(av, r.wx, r.wy, r.wz);
         context.animateAvatar(av, r.dir, remoteMoving, r.wz, false, time, dt);
       });
     }
 
+    // 4) 운석 갱신 & 피격 판정 & 렌더링
+    updateMeteors(dt, dtMs);
+    drawMeteorShadowsAndBodies();
+    renderBanner();
+
+    // 5) 네트워크 위치 전송
     const isAir = !myOnGround;
-    const stateChanged = myDir !== lastSentDir || isMoving !== lastSentMoving || isAir !== lastSentAir;
+    const stateChanged =
+      myDir !== lastSentDir ||
+      isMoving !== lastSentMoving ||
+      isAir !== lastSentAir ||
+      myAlive !== lastSentAlive;
     if (
-      context.isPeerConnected() &&
+      !mySpectating &&
       !context.isSoloMode &&
+      context.isPeerConnected() &&
       (stateChanged || ((isMoving || isAir) && time - lastSendTime > 50))
     ) {
       lastSendTime = time;
@@ -917,25 +1964,32 @@
   }
 
   function destroy(scene) {
-    if (previewToggleHandler) {
-      window.removeEventListener('keydown', previewToggleHandler);
-      previewToggleHandler = null;
+    if (initialSyncTimer) {
+      clearTimeout(initialSyncTimer);
+      initialSyncTimer = null;
     }
 
-    if (lavaGfx && lavaGfx.scene) lavaGfx.destroy();
-    lavaGfx = null;
+    [lavaGfx, underPillarGfx, arenaImage, scorchGfx, shadowGfx, meteorGfx,
+      bannerGfx, bannerTopText, bannerMainText, bannerSubText,
+      soundBtnBg, soundBtnText,
+      overlayGfx, overlayTitleText, overlaySubText, overlayBestText,
+      restartBtnGfx, restartBtnText, restartBtnZone
+    ].forEach((obj) => {
+      if (obj && obj.scene) obj.destroy();
+    });
 
-    if (underPillarGfx && underPillarGfx.scene) underPillarGfx.destroy();
-    underPillarGfx = null;
-
-    if (arenaImage && arenaImage.scene) arenaImage.destroy();
-    arenaImage = null;
-
-    if (shadowGfx && shadowGfx.scene) shadowGfx.destroy();
-    shadowGfx = null;
+    lavaGfx = underPillarGfx = arenaImage = scorchGfx = shadowGfx = meteorGfx = null;
+    bannerGfx = bannerTopText = bannerMainText = bannerSubText = null;
+    soundBtnBg = soundBtnText = null;
+    overlayGfx = overlayTitleText = overlaySubText = overlayBestText = null;
+    restartBtnGfx = restartBtnText = restartBtnZone = null;
 
     embers.forEach((e) => { if (e.el && e.el.scene) e.el.destroy(); });
     embers = [];
+    particles.forEach((p) => { if (p.el && p.el.scene) p.el.destroy(); });
+    particles = [];
+    shockwaves.forEach((s) => { if (s && s.scene) s.destroy(); });
+    shockwaves = [];
 
     const texScene = scene || sceneRef;
     if (texScene && texScene.textures && texScene.textures.exists(ARENA_TEX_KEY)) {
@@ -952,14 +2006,22 @@
     }
 
     remotes.clear();
+    meteors = [];
+    scorchMarks = [];
+    recentSpawns = [];
     lavaBlobs = [];
+    eliminatedList = [];
     lastHudText = null;
     sceneRef = null;
     context = null;
   }
 
   function onRemoteJoin(player) {
-    registerRemotePlayer(player);
+    if (!context || context.isSoloMode || !player || !player.id || player.id === getMyId()) return;
+    registerRemotePlayer(player, true); // 진행 중 입장자는 이번 판 관전
+    if (context.isHost) {
+      sendMatchState(player.id);
+    }
   }
 
   function onRemoteMove(data, fromId) {
@@ -968,7 +2030,7 @@
     let r = remotes.get(id);
     if (!r) {
       const info = context.getRemotePlayer ? context.getRemotePlayer(id) : null;
-      r = registerRemotePlayer(info || { id, slot: 2, label: 'P?' });
+      r = registerRemotePlayer(info || { id, slot: 2, label: 'P?' }, false);
       if (!r) return;
     }
     if (typeof data.wx === 'number') r.targetWx = data.wx;
@@ -976,12 +2038,105 @@
     if (typeof data.wz === 'number') r.targetWz = data.wz;
     r.dir = data.dir || 'down';
     r.isMoving = !!data.moving;
+    if (typeof data.spectating === 'boolean') r.spectating = data.spectating;
+    if (typeof data.alive === 'boolean') {
+      r.alive = data.alive;
+      if (!r.alive) {
+        const av = context.getRemoteAvatar ? context.getRemoteAvatar(id) : null;
+        if (av) av.container.setVisible(false);
+      }
+    }
     r.lastPacketTime = performance.now();
   }
 
+  function onGameEvent(data, fromId) {
+    const senderId = fromId || data.fromId;
+    if (!context || context.isSoloMode || senderId === getMyId()) return;
+
+    if (data.event === 'spawnMeteor' && !context.isHost) {
+      if (subPhase === 'READY') {
+        subPhase = 'PLAYING';
+        playSfx('start');
+      }
+      spawnMeteorEntity(data);
+      return;
+    }
+
+    if (data.event === 'stateSync' && !context.isHost) {
+      if (data.targetId && data.targetId !== getMyId()) return;
+      const prevPhase = subPhase;
+      subPhase = data.subPhase || 'READY';
+      subElapsedMs = data.subElapsedMs || 0;
+      if (typeof data.surviveElapsedMs === 'number') {
+        surviveElapsedMs = data.surviveElapsedMs;
+      }
+      if (typeof data.startedWithCount === 'number') {
+        startedWithCount = Math.max(1, data.startedWithCount);
+      }
+
+      if (Array.isArray(data.spectatorIds) && data.spectatorIds.includes(getMyId())) {
+        mySpectating = true;
+        myAlive = false;
+        if (context.myAvatar) context.myAvatar.container.setVisible(false);
+      }
+
+      if (Array.isArray(data.aliveIds)) {
+        const aliveSet = new Set(data.aliveIds);
+        const specSet = new Set(data.spectatorIds || []);
+        remotes.forEach((r) => {
+          r.spectating = specSet.has(r.id);
+          r.alive = aliveSet.has(r.id);
+          if (!r.alive) {
+            const av = context.getRemoteAvatar ? context.getRemoteAvatar(r.id) : null;
+            if (av) av.container.setVisible(false);
+          }
+        });
+      }
+
+      if (prevPhase === 'READY' && subPhase === 'PLAYING') {
+        playSfx('start');
+      } else if (prevPhase !== 'MATCH_OVER' && subPhase === 'MATCH_OVER' && data.matchResult) {
+        matchResult = data.matchResult;
+        meteors = [];
+        const view = buildPersonalResult(data.matchResult);
+        showMatchOverlay(view);
+        if (view.isWin) {
+          playSfx('win');
+          spawnConfettiBurst(sceneRef);
+        } else if (!view.isDraw) {
+          playSfx('lose');
+        }
+      }
+      return;
+    }
+
+    if (data.event === 'playerEliminated') {
+      const elimId = data.id || senderId;
+      const r = remotes.get(elimId);
+      if (r && !r.spectating) {
+        r.alive = false;
+        const av = context.getRemoteAvatar ? context.getRemoteAvatar(elimId) : null;
+        if (av) av.container.setVisible(false);
+        spawnExplosionFx(sceneRef, r.wx, r.wy, 42, true);
+        recordElimination(r.id, r.label || data.label || 'P?');
+      }
+      if (context.isHost && subPhase === 'PLAYING' && getAliveEntries().length === 0) {
+        pendingAllDeadTimer = 0.35;
+      }
+    }
+  }
+
   function onRemoteDisconnect(fromId) {
-    if (!fromId) remotes.clear();
-    else remotes.delete(fromId);
+    if (!fromId) {
+      remotes.clear();
+      return;
+    }
+    remotes.delete(fromId);
+    if (context && context.isHost && !context.isSoloMode && subPhase === 'PLAYING') {
+      if (getAliveEntries().length === 0) {
+        pendingAllDeadTimer = 0.1;
+      }
+    }
   }
 
   window.Games.meteorDodge = {
@@ -996,7 +2151,7 @@
     sendCurrentPosition: () => sendMyPosition(false),
     onRemoteJoin,
     onRemoteMove,
-    onGameEvent: () => {},
+    onGameEvent,
     onRemoteDisconnect
   };
 })();
