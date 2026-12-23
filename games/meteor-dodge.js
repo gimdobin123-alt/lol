@@ -1180,15 +1180,6 @@
     }
   }
 
-
-
-    recentSpawns.push({ wx: payload.wx, wy: payload.wy, r: payload.r, atMs: surviveElapsedMs });
-    spawnMeteorEntity(payload);
-
-    if (context && !context.isSoloMode && context.isHost && typeof context.sendGameEvent === 'function') {
-      context.sendGameEvent({ event: 'spawnMeteor', ...payload });
-    }
-  }
   function updateMeteors(dt, dtMs) {
     // 오래된 스폰 기록 정리
     for (let i = recentSpawns.length - 1; i >= 0; i--) {
