@@ -1019,8 +1019,8 @@
       return {
         spawnIntervalMs: Math.round(620 - k * 160),
         telegraphMs: Math.round(1300 - k * 120),
-        minR: 54,
-        maxR: 72,
+        minR: 44,
+        maxR: 58,
         targetChance: 0.32,
         doubleChance: 0.35 + k * 0.25,
         tripleChance: 0
@@ -1031,8 +1031,8 @@
       return {
         spawnIntervalMs: Math.round(420 - k * 120),
         telegraphMs: Math.round(1180 - k * 120),
-        minR: 60,
-        maxR: 84,
+        minR: 48,
+        maxR: 68,
         targetChance: 0.42,
         doubleChance: 0.50,
         tripleChance: 0.15 + k * 0.15
@@ -1042,8 +1042,8 @@
     return {
       spawnIntervalMs: Math.round(285 - k * 75),
       telegraphMs: Math.round(1120 - k * 130),
-      minR: 66,
-      maxR: 92,
+      minR: 52,
+      maxR: 74,
       targetChance: 0.50,
       doubleChance: 0.45,
       tripleChance: 0.28 + k * 0.22
