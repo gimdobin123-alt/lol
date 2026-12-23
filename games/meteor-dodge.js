@@ -1918,19 +1918,22 @@
           return;
         }
 
-          if (spawnCooldownMs <= 0) {
-            const diff = getDifficultyParams(surviveElapsedMs);
-            const roll = Math.random();
-            let burstCount = 1;
-            if (roll < diff.tripleChance) burstCount = 3;
-            else if (roll < diff.tripleChance + diff.doubleChance) burstCount = 2;
+        spawnCooldownMs -= dtMs; // <-- 이 줄을 추가해 주세요!
 
-            for (let k = 0; k < burstCount; k++) {
-              authoritySpawnOne();
-            }
-            spawnCooldownMs = diff.spawnIntervalMs;
+        if (spawnCooldownMs <= 0) {
+          const diff = getDifficultyParams(surviveElapsedMs);
+          const roll = Math.random();
+          let burstCount = 1;
+          if (roll < diff.tripleChance) burstCount = 3;
+          else if (roll < diff.tripleChance + diff.doubleChance) burstCount = 2;
+
+          for (let k = 0; k < burstCount; k++) {
+            authoritySpawnOne();
           }
+          spawnCooldownMs = diff.spawnIntervalMs;
         }
+      }
+
       }
 
 
